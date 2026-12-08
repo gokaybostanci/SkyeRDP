@@ -18,6 +18,8 @@ workflows:
           set -euo pipefail
           test "$(uname -m)" = arm64
           xcodebuild -version
+          # Apple's keychain importer requires the compatible PKCS12 encoding.
+          export IOS_DISTRIBUTION_P12_BASE64="${IOS_DISTRIBUTION_P12_MACOS_BASE64:?Missing compatible certificate package}"
           for name in IOS_DISTRIBUTION_P12_BASE64 IOS_DISTRIBUTION_P12_PASSWORD IOS_APPSTORE_PROFILE_BASE64 ASC_PRIVATE_KEY_BASE64; do
             test -n "${!name:-}" || { echo "Missing: $name"; exit 1; }
           done
