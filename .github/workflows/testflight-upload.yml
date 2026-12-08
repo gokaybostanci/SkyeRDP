@@ -1,0 +1,44 @@
+name: Upload signed IPA to TestFlight
+on:
+  workflow_dispatch:
+    inputs:
+      export_run_id:
+        description: Successful signed IPA export run ID
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: skyerdp-testflight-upload
+  cancel-in-progress: false
+jobs:
+  upload:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPORT_RUN_ID: ${{ inputs.export_run_id }}
+      ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify signed export and download IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPORT_RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$EXPORT_RUN_ID" > "$RUNNER_TEMP/export-run.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          run = json.loads((pathlib.Path(os.environ['RUNNER_TEMP']) / 'export-run.json').read_text())
+          assert run['conclusion'] == 'success', 'Export has not succeeded'
+          assert run['path'] == '.github/workflows/testflight-export.yml', 'Unexpected workflow'
+          assert run['head_repository']['full_name'] == os.environ['GITHUB_REPOSITORY'], 'Unexpected repository'
+          assert run['head_branch'] == 'main', 'Only main exports are allowed'
+          PY
+          gh run download "$EXPORT_RUN_ID" --repo "$GITHUB_REPOSITORY" --name SkyeRDP-TestFlight-IPA --dir "$RUNNER_TEMP/skyerdp-ipa"
+      - name: Validate package and upload to App Store Connect
+        shell: bash
+        run: bash app/scripts/upload-testflight.sh "$RUNNER_TEMP/skyerdp-ipa"
