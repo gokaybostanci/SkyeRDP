@@ -96,7 +96,9 @@ final class KVMGeneralTests: XCTestCase {
         XCTAssertEqual(ComputerReach.target(e, .jetkvm)?.port, 8443)
         XCTAssertEqual(e.symbol(.jetkvm), KVMType.webConsole.symbol)
         XCTAssertEqual(e.kvmWords, "TinyPilot")
+        #if DUO_JETKVM
         XCTAssertFalse(JetKVMSettings.offered(e), "the session's view switch offers a JetKVM only")
+        #endif
         e.kvmWebAddress = "http://console.local"
         XCTAssertEqual(ComputerReach.target(e, .jetkvm)?.port, 80)
     }
