@@ -167,7 +167,10 @@ final class NormalIPhoneTopBarTests: XCTestCase {
                 let navItem = try XCTUnwrap(bar.nav.topItem)
                 let back = try XCTUnwrap(TopBarBareBackTests.leadingItems(navItem).first)
                 XCTAssertTrue(back.hidesSharedBackground, "\(what): back stays bare")
-                XCTAssertEqual(items.count, 1, "\(what): only the views have a glass bubble")
+                let hasViews = kind != .remoteDesktop || SessionView.choices(
+                    for: Self.entry(kind, name: name), normalPhone: true).count > 1
+                XCTAssertEqual(items.count, hasViews ? 1 : 0,
+                               "\(what): only an offered views control has a glass bubble")
                 for item in items {
                     XCTAssertFalse(label.intersects(item), "\(what): the title \(label) overlaps an item \(item)")
                 }

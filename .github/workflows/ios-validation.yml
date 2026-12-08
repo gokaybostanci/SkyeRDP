@@ -63,6 +63,7 @@ jobs:
             vendor/freerdp-build/built-pins
             vendor/freerdp-build/*-LICENSE.txt
       - name: Test on iPhone Duo simulator
+        id: simulator
         working-directory: app
         run: |
           set -euo pipefail
@@ -73,6 +74,7 @@ jobs:
             -resultBundlePath build/ci/RDPTests.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/ci/test.log
       - name: Build device release without signing
+        if: "!cancelled() && steps.simulator.outcome != 'skipped'"
         working-directory: app
         run: |
           set -euo pipefail
