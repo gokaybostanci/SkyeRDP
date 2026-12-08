@@ -68,7 +68,7 @@ final class RemoteDesktopKeyboardTests: XCTestCase {
     /// view) and no row above it, the exact set-up of the Mac session's upright typing field. Build 81 had none
     /// at the prompt (the field was added only once live), so the band stretched into the keyboard's place. The
     /// band and keyboard frames then come from the same `SessionLayout.Upright` with the same keyboard height.
-    func testOpenDuoUprightPCPromptHasTheMacsKeyboard() throws {
+    func testOpenDuoUprightPCPromptHasTheMacsKeyboard() async throws {
         let size = CGSize(width: 669, height: 951)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -86,16 +86,30 @@ final class RemoteDesktopKeyboardTests: XCTestCase {
 
         let host = UIHostingController(rootView: RemoteDesktopScreen(entry: e, store: store, leave: {}))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
         window.windowLevel = .alert + 1
         window.rootViewController = host
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        defer {
+            window.endEditing(true)
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
 
         func typingViews(_ v: UIView) -> [MacTypingView] {
             (v as? MacTypingView).map { [$0] } ?? [] + v.subviews.flatMap(typingViews)
+        }
+        // MacTypingField schedules becomeFirstResponder on the main dispatch queue.
+        // Yield the main actor instead of spinning a nested run loop, which can
+        // starve that queued work on a busy CI simulator. Do not focus it ourselves:
+        // the assertion must still verify the screen's automatic keyboard behavior.
+        let deadline = ProcessInfo.processInfo.systemUptime + 5
+        while !typingViews(window).contains(where: \.isFirstResponder),
+              ProcessInfo.processInfo.systemUptime < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
         }
         let fields = typingViews(window)
         XCTAssertEqual(fields.count, 1, "one hidden typing field at the prompt")
