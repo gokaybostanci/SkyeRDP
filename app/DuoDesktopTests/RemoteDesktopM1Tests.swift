@@ -65,6 +65,8 @@ final class RemoteDesktopM1Tests: XCTestCase {
         XCTAssertEqual(freerdp_settings_get_uint32(st, FreeRDP_ServerPort), 3389)
         XCTAssertTrue(freerdp_settings_get_bool(st, FreeRDP_NlaSecurity))
         XCTAssertFalse(freerdp_settings_get_bool(st, FreeRDP_UseMultimon))
+        XCTAssertTrue(freerdp_settings_get_bool(st, FreeRDP_SupportDisplayControl))
+        XCTAssertTrue(freerdp_settings_get_bool(st, FreeRDP_DynamicResolutionUpdate))
     }
     #endif
 }

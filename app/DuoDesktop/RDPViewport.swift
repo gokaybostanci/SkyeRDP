@@ -1,0 +1,38 @@
+import Foundation
+import CoreGraphics
+
+/// Geometry shared by drawing and hit testing. Canvas is always the server's actual frame size.
+struct RDPViewport {
+    var canvas = CGSize(width: 1920, height: 1080)
+    var zoom: CGFloat = 1
+    var pan = CGPoint.zero
+
+    func frame(in bounds: CGSize, scale: CGFloat) -> CGRect {
+        PictureFit.zoomed(canvasWidth: Int(canvas.width), canvasHeight: Int(canvas.height),
+                         in: bounds, screenScale: scale, zoom: zoom, pan: pan).frame
+    }
+
+    func point(_ p: CGPoint, in bounds: CGSize, scale: CGFloat, clamp: Bool = false) -> (Int, Int)? {
+        DirectTouchEngine.canvasPoint(p, picture: frame(in: bounds, scale: scale),
+                                      canvasWidth: Int(canvas.width), canvasHeight: Int(canvas.height), clamp: clamp)
+    }
+
+    mutating func constrain(in bounds: CGSize, scale: CGFloat) {
+        zoom = min(4, max(1, zoom))
+        pan = PictureFit.zoomed(canvasWidth: Int(canvas.width), canvasHeight: Int(canvas.height),
+                               in: bounds, screenScale: scale, zoom: zoom, pan: pan).pan
+    }
+}
+
+enum RDPAutoResolution {
+    /// A QHD pixel budget keeps the initial bitmap renderer bounded. Width must be even for RDPEDISP.
+    static func pixels(for points: CGSize, scale: CGFloat) -> CGSize? {
+        guard points.width.isFinite, points.height.isFinite, scale.isFinite,
+              points.width > 0, points.height > 0, scale > 0 else { return nil }
+        var w = min(8192, points.width * scale), h = min(8192, points.height * scale)
+        let factor = min(1, min(4096 / max(w, h), sqrt(3_686_400 / (w * h))))
+        w = max(200, floor(w * factor / 2) * 2)
+        h = max(200, floor(h * factor / 2) * 2)
+        return CGSize(width: w, height: h)
+    }
+}

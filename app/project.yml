@@ -44,9 +44,9 @@ settings:
     DUO_INFOPLIST_NAME: Info.plist
     # THE ONE PLACE for the app's name and identifier. The display name, usage texts and all three bundle identifiers
     # below read these. In-app texts in DuoDesktop/*.swift and Notices/ spell the name out.
-    DUO_APP_NAME: Duo Desktop
+    DUO_APP_NAME: SkyeRDP
     # CHANGE THIS: a bundle id of your own, for example com.yourname.duodesktop.
-    DUO_BUNDLE_ID: com.example.duodesktop
+    DUO_BUNDLE_ID: com.gokaybostanci.skyerdp
     # Signed device builds for TestFlight. Simulator builds stay unsigned as before, so there the phone's key falls back
     # to a file (plan section 8). CHANGE THIS: your own Apple developer team id (Xcode > Settings > Accounts, or
     # developer.apple.com > Membership).

@@ -52,6 +52,42 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
     private var poolSize = (w: 0, h: 0)
     /// A frame is on its way to the screen: newer paints wait for the next one (the screen never queues up).
     private var framePending = false
+    // Session-thread-only dirty bit: deliver a paint skipped while the main queue was busy.
+    private var repaintNeeded = false
+    private var requestedSize: CGSize?
+    private var resizeRequestedAt: TimeInterval = 0
+    private var resizeWaitReported = false
+    var onResizeStatus: (String) -> Void = { _ in }
+
+    func requestResize(_ size: CGSize?) {
+        lock.withLock {
+            requestedSize = size
+            resizeRequestedAt = ProcessInfo.processInfo.systemUptime
+            resizeWaitReported = false
+        }
+    }
+
+    private func sendPendingResize(_ context: UnsafeMutablePointer<rdpContext>) {
+        guard let size = lock.withLock({ requestedSize }) else { return }
+        let result = duo_display_resize(context, UInt32(size.width), UInt32(size.height),
+                                        target.screen.desktopScale, target.screen.deviceScale)
+        if result == 0 {
+            let notify = lock.withLock { () -> Bool in
+                guard requestedSize == size, !resizeWaitReported,
+                      ProcessInfo.processInfo.systemUptime - resizeRequestedAt > 5 else { return false }
+                resizeWaitReported = true
+                return true
+            }
+            if notify { DispatchQueue.main.async {
+                self.onResizeStatus("Display resize unavailable; keeping current size")
+            } }
+            return
+        }
+        lock.withLock { if requestedSize == size { requestedSize = nil } }
+        DispatchQueue.main.async {
+            self.onResizeStatus(result == 1 ? "Size requested" : "Keeping current size — server rejected resize")
+        }
+    }
 
     // FreeRDP's callbacks are plain C functions: they find their session by the instance.
     private static let registryLock = NSLock()
@@ -110,6 +146,8 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
         ok = ok && freerdp_settings_set_uint32(settings, FreeRDP_ColorDepth, 32)
         // One monitor, always (plan §2): the session's, not the PC's.
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_UseMultimon, false)
+        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, true)
+        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_DynamicResolutionUpdate, true)
         // NLA (Windows requires it by default), with TLS as Windows' own fallback; never plain RDP security.
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_NlaSecurity, true)
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_TlsSecurity, true)
@@ -144,7 +182,10 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
             guard gdi_init(i, RemoteDesktopSession.bgra32) else { return false }
             ctx.pointee.update.pointee.EndPaint = { c in
                 guard let c else { return false }
-                RemoteDesktopSession.session(c.pointee.instance)?.painted(c)
+                if let session = RemoteDesktopSession.session(c.pointee.instance) {
+                    session.repaintNeeded = true
+                    session.painted(c)
+                }
                 return true
             }
             ctx.pointee.update.pointee.pointer.pointee.PointerPosition = { c, p in
@@ -171,7 +212,7 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
             guard let s = RemoteDesktopSession.session(i), let fp else { return 0 }
             return s.verify(String(cString: fp), isPEM: flags & DWORD(VERIFY_CERT_FLAG_FP_IS_PEM) != 0)
         }
-        inst.pointee.ContextSize = MemoryLayout<rdpContext>.size
+        duo_display_install(inst)
         guard freerdp_context_new(inst), let ctx = inst.pointee.context else {
             report(.ended("Remote Desktop could not start."))
             return
@@ -196,6 +237,8 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
             if n == 0 { break }
             _ = WaitForMultipleObjects(n, &handles, false, 100)
             if !freerdp_check_event_handles(ctx) { break }
+            sendPendingResize(ctx)
+            if repaintNeeded { painted(ctx) }
         }
         let leftOnPurpose = lock.withLock { () -> Bool in live = false; return stopping }
         _ = freerdp_disconnect(inst)
@@ -241,6 +284,7 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
             return true
         }
         guard ready else { return }
+        repaintNeeded = false
         let w = Int(gdi.pointee.width), h = Int(gdi.pointee.height), srcStride = Int(gdi.pointee.stride)
         if pool == nil || poolSize != (w, h) {
             let attrs: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
@@ -253,6 +297,7 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
         }
         var pb: CVPixelBuffer?
         guard let pool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb) == kCVReturnSuccess, let pb else {
+            repaintNeeded = true
             lock.withLock { framePending = false }
             return
         }

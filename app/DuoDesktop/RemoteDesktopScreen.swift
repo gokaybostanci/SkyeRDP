@@ -31,6 +31,15 @@ final class RDPControls {
         parts.keyboard.engine.target = .windows
     }
 
+    /// Accept only the server's actual dimensions, never a pending resize request.
+    func resize(width: Int, height: Int) {
+        guard width > 0, height > 0,
+              input.canvas.width != width || input.canvas.height != height else { return }
+        releaseAll()
+        input.canvas = (width, height)
+        parts.setCanvas(width: width, height: height, fullWidth: width)
+    }
+
     /// Lets go of every held key, modifier and button on the PC.
     func releaseAll() {
         parts.releaseAll()
@@ -75,6 +84,10 @@ struct RemoteDesktopScreen: View {
     @State private var typing = true
     @State private var wideTyping = false
     @State private var wideNow = false
+    @AppStorage("rdp.directTouch") private var directTouch = true
+    @State private var resizeWork: DispatchWorkItem?
+    @State private var resizeStatus = ""
+    @State private var help = false
     @AppStorage(TrackpadSide.storageKey) private var trackpadSide: TrackpadSide = .standard
     private let normalPhone = PhoneKind.current
 
@@ -96,7 +109,8 @@ struct RemoteDesktopScreen: View {
         NavigationStack {
             SessionGeometry { proxy, wide in
                 Group {
-                    if wide { wideLayout(proxy.size) }
+                    if !typing && live && !wide { expandedLayout(proxy.size) }
+                    else if wide { wideLayout(proxy.size) }
                     else if normalPhone { phoneLayout(proxy.size) }
                     else { duoLayout(proxy.size) }
                 }
@@ -106,7 +120,8 @@ struct RemoteDesktopScreen: View {
                     // Turning lets go of every held key and button and puts the keyboard away (as a Mac's session).
                     controls.releaseAll()
                     wideTyping = false
-                    picture.follow = !now && view == .centred
+                    picture.gestures.cancel()
+                    picture.follow = !directTouch && !now && view == .centred
                 }
             }
             .background { KeyboardGuideReader { keyboardInset = $0 }.ignoresSafeArea() }
@@ -131,8 +146,26 @@ struct RemoteDesktopScreen: View {
             Text(RDPTrust.firstUseText(name: entry.name, address: hostAddress ?? "", fingerprint: trustFingerprint ?? ""))
         }
         .onAppear { wire(); start() }
-        .onDisappear { controls.releaseAll(); session?.stop(); held.password = nil }
+        .onDisappear {
+            resizeWork?.cancel(); resizeWork = nil
+            picture.onBoundsChange = nil
+            picture.gestures.enabled = false
+            controls.releaseAll(); session?.stop(); held.password = nil
+        }
+        .onChange(of: directTouch) { _, value in
+            controls.releaseAll()
+            picture.gestures.direct = value
+            picture.follow = !value && !wideNow && view == .centred
+        }
+        .onChange(of: live, initial: true) { _, value in picture.gestures.enabled = value }
+        .onChange(of: current.rdpSize) { _, _ in scheduleResize() }
+        .alert("Desktop controls", isPresented: $help) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Touch mode: tap to click; hold for right-click; hold then move to drag. Slide one finger to scroll Windows. Pinch to zoom and move two fingers to pan the picture. Use Fit Screen to reset. Trackpad mode keeps the separate pad for precise control.")
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            picture.gestures.enabled = false
             controls.releaseAll()
         }
         // Leaving for the background (iOS stops the link) or locking: Windows keeps the session, disconnected; coming
@@ -145,6 +178,7 @@ struct RemoteDesktopScreen: View {
             if st == .locked { leaveForNow() } else if st == .open { comeBack() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            picture.gestures.enabled = live && AppAccess.isOpen
             if AppAccess.isOpen { comeBack() }
         }
         .onChange(of: phase, initial: true) { _, now in
@@ -158,7 +192,8 @@ struct RemoteDesktopScreen: View {
         .onChange(of: view) { _, new in
             controls.releaseAll()
             more = false
-            picture.follow = !wideNow && new == .centred
+            picture.gestures.cancel()
+            picture.follow = !directTouch && !wideNow && new == .centred
         }
     }
 
@@ -166,7 +201,11 @@ struct RemoteDesktopScreen: View {
     private func wire() {
         let pic = picture
         picture.canvas = controls.input.canvas
-        picture.follow = view == .centred
+        picture.follow = !directTouch && view == .centred
+        picture.gestures.engine = parts.touch
+        picture.gestures.direct = directTouch
+        picture.gestures.enabled = live
+        picture.onBoundsChange = { scheduleResize() }
         controls.input.onPointer = { [weak pic] x, y in pic?.pointer(x: x, y: y) }
         pic.pointer(x: controls.input.canvas.width / 2, y: controls.input.canvas.height / 2)
         #if targetEnvironment(simulator)
@@ -197,6 +236,74 @@ struct RemoteDesktopScreen: View {
             if !live { panel }
         }
         .clipped()
+        .overlay(alignment: wideNow ? .top : .topTrailing) {
+            if live {
+                Menu {
+                    Toggle("Touch directly", isOn: $directTouch)
+                    Button((wideNow ? wideTyping : typing) ? "Hide Keyboard" : "Show Keyboard") {
+                        controls.releaseAll(); picture.gestures.cancel()
+                        if wideNow { wideTyping.toggle() } else { typing.toggle() }
+                    }
+                    Button("Fit Screen") { picture.resetViewport() }
+                    Picker("Resolution", selection: Binding(get: { current.rdpSize ?? .default },
+                        set: { value in store.update(entry.id) { $0.rdpSize = value } })) {
+                        ForEach(RDPScreen.Size.allCases) { Text($0.label).tag($0) }
+                    }
+                    if !resizeStatus.isEmpty { Text(resizeStatus) }
+                    Button("Touch Help") { help = true }
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .frame(width: 44, height: 44)
+                        .background(.regularMaterial, in: Circle())
+                }
+                .accessibilityLabel("Desktop controls")
+                .accessibilityIdentifier("rdpControls")
+                .padding(8)
+            }
+        }
+    }
+
+    private func expandedLayout(_ size: CGSize) -> some View {
+        VStack(spacing: 8) {
+            pictureArea().frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !directTouch {
+                TrackpadView(engine: parts.trackpad)
+                    .frame(height: min(160, size.height * 0.25))
+                    .background(KeyLook.keyFill, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 12)
+            }
+        }
+            .frame(width: size.width, height: size.height)
+            .background {
+                MacTypingField(up: $typing, state: parts.keyboard, pinned: false, macKeysBar: false)
+                    .frame(width: 1, height: 1)
+            }
+    }
+
+    private func scheduleResize() {
+        resizeWork?.cancel()
+        session?.requestResize(nil)
+        guard live else { return }
+        let requested: CGSize
+        if current.rdpSize == .automatic {
+            guard let size = RDPAutoResolution.pixels(for: picture.bounds.size, scale: picture.screenScale) else { return }
+            requested = size
+        } else {
+            requested = CGSize(width: Int(current.rdpScreen.width), height: Int(current.rdpScreen.height))
+        }
+        let active = session
+        if requested.width == CGFloat(picture.canvas.width), requested.height == CGFloat(picture.canvas.height) {
+            resizeStatus = "\(picture.canvas.width) × \(picture.canvas.height)"
+            return
+        }
+        resizeStatus = "Waiting for display support; current size is kept if unavailable"
+        let work = DispatchWorkItem {
+            guard let active, session === active else { return }
+            active.requestResize(requested)
+            resizeWork = nil
+        }
+        resizeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
     private func wideLayout(_ size: CGSize) -> some View {
@@ -226,7 +333,7 @@ struct RemoteDesktopScreen: View {
                 .frame(width: phone.picture.width, height: phone.picture.height)
                 .background {
                     // At every phase, as for a Mac: our own keyboard types at the prompt too (`keyboardOn`).
-                    MacTypingField(up: $typing, state: parts.keyboard, pinned: true, macKeysBar: false,
+                    MacTypingField(up: $typing, state: parts.keyboard, pinned: phase == .password, macKeysBar: false,
                                    clickOnly: true)
                         .frame(width: 1, height: 1)
                 }
@@ -261,7 +368,7 @@ struct RemoteDesktopScreen: View {
                     // Upright on the Duo the system keyboard stays up for the whole session, as for a Mac, from
                     // the sign-in prompt on: at the prompt it types into the Password field (`RDPInput.prompt`).
                     // Build 81 raised it only once live, so the prompt had no keyboard and the band stretched down.
-                    MacTypingField(up: $typing, state: parts.keyboard, pinned: true, macKeysBar: false)
+                    MacTypingField(up: $typing, state: parts.keyboard, pinned: phase == .password, macKeysBar: false)
                         .frame(width: 1, height: 1)
                 }
             HStack(alignment: .bottom, spacing: SessionLayout.Upright.split) {
@@ -425,7 +532,11 @@ struct RemoteDesktopScreen: View {
         }
         guard !pw.isEmpty else { phase = .password; return }
         let e = current
-        let s = RemoteDesktopSession(.init(e, host: host, password: pw))
+        var target = RemoteDesktopSession.Target(e, host: host, password: pw)
+        if target.screen.size == .automatic {
+            target.screen.resolvedPixels = RDPAutoResolution.pixels(for: picture.bounds.size, scale: picture.screenScale)
+        }
+        let s = RemoteDesktopSession(target)
         password = ""
         let answer = trustAnswer
         let controls = controls
@@ -439,6 +550,7 @@ struct RemoteDesktopScreen: View {
             case .connecting: phase = .connecting
             case .live:
                 phase = .live
+                scheduleResize()
                 notice = nil
                 controls.input.output = s
                 held.password = pw
@@ -459,8 +571,25 @@ struct RemoteDesktopScreen: View {
                 }
             }
         }
-        s.onFrame = { [picture] pb in picture.show(pb) }
-        s.onPointerMoved = { [picture] x, y in
+        s.onFrame = { [weak s, picture] pb in
+            guard let s, session === s else { return }
+            let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+            if picture.canvas.width != w || picture.canvas.height != h {
+                picture.gestures.cancel()
+                controls.resize(width: w, height: h)
+                picture.canvas = (w, h)
+                let cursor = controls.parts.trackpad.pixel
+                picture.pointer(x: cursor.0, y: cursor.1)
+                resizeStatus = "\(w) × \(h)"
+            }
+            picture.show(pb)
+        }
+        s.onResizeStatus = { [weak s] status in
+            guard let s, session === s else { return }
+            resizeStatus = status
+        }
+        s.onPointerMoved = { [weak s, picture] x, y in
+            guard let s, session === s else { return }
             // The PC moved the pointer itself: the trackpad carries on from there, and Follow Pointer follows it.
             controls.parts.trackpad.adopt(x: x, y: y)
             picture.pointer(x: x, y: y)
@@ -560,7 +689,43 @@ final class TrustAnswer: @unchecked Sendable {
 final class RDPPictureView: UIView {
     private let video = VideoView()
     private let arrow = UIImageView()
-    var canvas = (width: 1920, height: 1080) { didSet { setNeedsLayout() } }
+    var canvas = (width: 1920, height: 1080) {
+        didSet {
+            viewport.canvas = CGSize(width: canvas.width, height: canvas.height)
+            setNeedsLayout()
+        }
+    }
+    var viewport = RDPViewport()
+    lazy var gestures = RDPGestures(picture: self)
+    var onBoundsChange: (() -> Void)?
+    private var lastBounds = CGSize.zero
+    var screenScale: CGFloat { window?.screen.scale ?? 3 }
+    var displayedFrame: CGRect { video.frame }
+
+    func remotePoint(_ point: CGPoint, clamp: Bool = false) -> (Int, Int)? {
+        layoutIfNeeded()
+        return DirectTouchEngine.canvasPoint(point, picture: video.frame,
+            canvasWidth: canvas.width, canvasHeight: canvas.height, clamp: clamp)
+    }
+
+    func beginManualViewport() {
+        if follow { viewport.zoom = PictureFit.centredZoom; viewport.pan = PictureFit.pan(
+            centring: CGFloat(pointerAt.x), CGFloat(pointerAt.y), canvasWidth: canvas.width,
+            canvasHeight: canvas.height, in: bounds.size, screenScale: screenScale, zoom: viewport.zoom) }
+        follow = false
+    }
+
+    func updateViewport() {
+        viewport.constrain(in: bounds.size, scale: screenScale)
+        setNeedsLayout(); layoutIfNeeded()
+    }
+
+    func resetViewport() {
+        gestures.cancel()
+        follow = false
+        viewport.zoom = 1; viewport.pan = .zero
+        updateViewport()
+    }
     var follow = false { didSet { if follow != oldValue { setNeedsLayout() } } }
     private var pointerAt = (x: 960, y: 540)
 
@@ -594,9 +759,15 @@ final class RDPPictureView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let f = RDPFollow.pictureFrame(canvasWidth: canvas.width, canvasHeight: canvas.height, in: bounds.size,
-                                       screenScale: window?.screen.scale ?? 3, follow: follow,
-                                       pointer: pointerAt)
+        if lastBounds != bounds.size {
+            gestures.cancel()
+            lastBounds = bounds.size
+            DispatchQueue.main.async { [weak self] in self?.onBoundsChange?() }
+        }
+        viewport.constrain(in: bounds.size, scale: screenScale)
+        let f = follow ? RDPFollow.pictureFrame(canvasWidth: canvas.width, canvasHeight: canvas.height,
+                         in: bounds.size, screenScale: screenScale, follow: true, pointer: pointerAt)
+                       : viewport.frame(in: bounds.size, scale: screenScale)
         video.frame = f
         guard f.width > 0 else { return }
         let k = f.width / CGFloat(canvas.width)

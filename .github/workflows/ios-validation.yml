@@ -1,0 +1,76 @@
+name: iOS build and tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check Apple toolchain
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          for tool in xcodegen cmake ninja pkg-config; do
+            command -v "$tool" >/dev/null || brew install "$tool"
+          done
+          if ! command -v rustup >/dev/null; then
+            brew install rustup
+            export PATH="$(brew --prefix rustup)/bin:$PATH"
+            echo "$(brew --prefix rustup)/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Fetch dependencies and generate project
+        working-directory: app
+        run: |
+          set -euo pipefail
+          bash scripts/fetch-glassact.sh
+          bash scripts/build-freerdp.sh
+          DUO_RDP=YES xcodegen generate
+      - name: Test on iPhone Duo simulator
+        working-directory: app
+        run: |
+          set -euo pipefail
+          mkdir -p build/ci
+          xcodebuild test -project DuoDesktop.xcodeproj -scheme DuoDesktop \
+            -destination 'platform=iOS Simulator,name=iPhone Duo,OS=27.2' \
+            -derivedDataPath build/ci/DerivedData \
+            -resultBundlePath build/ci/RDPTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/ci/test.log
+      - name: Build device release without signing
+        working-directory: app
+        run: |
+          set -euo pipefail
+          xcodebuild build -project DuoDesktop.xcodeproj -scheme DuoDesktop \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ci/Device \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/ci/device-build.log
+      - name: Save test results and build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-validation-results
+          path: |
+            app/build/ci/*.log
+            app/build/ci/*.xcresult
+            vendor/freerdp-build/*-configure.log
+            vendor/freerdp-build/*-make.log
+          if-no-files-found: ignore
+          retention-days: 14

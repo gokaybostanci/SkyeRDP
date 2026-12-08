@@ -1,3 +1,17 @@
+# SkyeRDP
+
+An open-source iOS remote desktop client based on [Duo Desktop](https://github.com/Stratechery/duo-desktop). This fork adds coordinated RDP resizing, direct touch, pinch zoom, a hideable keyboard and automatic resolution.
+
+**Development status:** cloud build and device validation are in progress. No App Store or TestFlight release is available yet.
+
+- [Changes and device test plan](docs/RDP-FIRST-VERSION.md)
+- [TestFlight preparation](docs/TESTFLIGHT-YAYIN.md)
+- [Original MIT license](LICENSE) and [third-party notices](NOTICE.md)
+
+Original project documentation follows. Features described below may need additional build switches. SkyeRDP is an independent fork, not an official upstream release.
+
+---
+
 # Duo Desktop
 
 *This README was written by Claude, an AI model, from the project's code and the owner's direction.*

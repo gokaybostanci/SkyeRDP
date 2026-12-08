@@ -185,7 +185,7 @@ struct RemoteDesktopSettingsSection: View {
             } header: {
                 Text("Screen")
             } footer: {
-                Text("The screen Windows draws for this iPhone. A change is used the next time you connect.")
+                Text("Automatic fits the visible desktop area. Resolution can also change during a session when the PC supports it. Text Size is applied on the next connection.")
             }
             Section {
                 Toggle("Don’t Ask Again for This PC", isOn: Binding(get: { e.rdpSkipTakeover ?? false },

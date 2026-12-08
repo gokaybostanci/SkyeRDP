@@ -16,17 +16,17 @@ enum RemoteDesktopEngine {
 /// monitors are not resized. Default 1920 x 1080 with text at 200%; 150% stays a choice.
 struct RDPScreen: Equatable {
     enum Size: String, Codable, CaseIterable, Identifiable, Hashable {
-        case hd720, hd1080, qhd1440
+        case automatic, hd720, hd1080, qhd1440
         static let `default` = Size.hd1080
         var id: String { rawValue }
         var pixels: (width: UInt32, height: UInt32) {
             switch self {
             case .hd720: (1280, 720)
-            case .hd1080: (1920, 1080)
+            case .automatic, .hd1080: (1920, 1080)
             case .qhd1440: (2560, 1440)
             }
         }
-        var label: String { "\(pixels.width) × \(pixels.height)" }
+        var label: String { self == .automatic ? "Automatic (fit screen)" : "\(pixels.width) × \(pixels.height)" }
     }
 
     enum TextSize: Int, Codable, CaseIterable, Identifiable, Hashable {
@@ -39,8 +39,9 @@ struct RDPScreen: Equatable {
     var size: Size = .default
     var textSize: TextSize = .default
 
-    var width: UInt32 { size.pixels.width }
-    var height: UInt32 { size.pixels.height }
+    var resolvedPixels: CGSize?
+    var width: UInt32 { resolvedPixels.map { UInt32($0.width) } ?? size.pixels.width }
+    var height: UInt32 { resolvedPixels.map { UInt32($0.height) } ?? size.pixels.height }
     /// The desktop scale factor sent to Windows (MS-RDPBCGR TS_UD_CS_CORE desktopScaleFactor, 100-500).
     var desktopScale: UInt32 { UInt32(textSize.rawValue) }
     /// The device scale factor that goes with it. MS-RDPBCGR allows only 100, 140 or 180; Microsoft's own clients
