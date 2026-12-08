@@ -182,19 +182,31 @@ final class KeyFeedbackTests: XCTestCase {
 
     /// A quick tap (lifted after 30 ms) still shows the look for `minimumShown`, then it goes; a new press of the
     /// same key in between keeps it.
-    func testPressedLookHeldOnQuickTap() {
+    func testPressedLookHeldOnQuickTap() async {
         let m = TouchKeyboardModel(engine: MacKeyboardEngine(sink: Recorder()))
         let t0 = ProcessInfo.processInfo.systemUptime
         m.showPressed("c-a", at: t0)
         m.hidePressed("c-a", at: t0 + 0.03)
         XCTAssertTrue(m.shownKeys.contains("c-a"), "still shown right after a quick lift")
-        RunLoop.main.run(until: Date().addingTimeInterval(TouchKeyboardModel.minimumShown + 0.1))
+        let quickLiftDrained = expectation(description: "quickLiftDrained")
+        // Yield the main actor and observe a queue marker after the release deadline.
+        // A nested run loop does not reliably drain DispatchQueue.main on a busy simulator.
+        DispatchQueue.main.asyncAfter(deadline: .now() + TouchKeyboardModel.minimumShown + 0.1) {
+            quickLiftDrained.fulfill()
+        }
+        await fulfillment(of: [quickLiftDrained], timeout: 5)
         XCTAssertFalse(m.shownKeys.contains("c-a"), "gone after the minimum")
 
         m.showPressed("c-b")
         m.hidePressed("c-b")
         m.showPressed("c-b")  // pressed again before the old lift's timer
-        RunLoop.main.run(until: Date().addingTimeInterval(TouchKeyboardModel.minimumShown + 0.1))
+        let oldLiftDrained = expectation(description: "oldLiftDrained")
+        // Yield the main actor and observe a queue marker after the release deadline.
+        // A nested run loop does not reliably drain DispatchQueue.main on a busy simulator.
+        DispatchQueue.main.asyncAfter(deadline: .now() + TouchKeyboardModel.minimumShown + 0.1) {
+            oldLiftDrained.fulfill()
+        }
+        await fulfillment(of: [oldLiftDrained], timeout: 5)
         XCTAssertTrue(m.shownKeys.contains("c-b"), "the second press is not cleared by the first lift")
 
         m.showPressed("c-c", at: t0)
