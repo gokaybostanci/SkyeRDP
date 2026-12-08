@@ -1,0 +1,55 @@
+workflows:
+  skyerdp-testflight:
+    name: SkyeRDP tests and TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      xcode: "27.2"
+      groups:
+        - skyerdp_signing
+      vars:
+        APPLE_TEAM_ID: S882CA2868
+        ASC_KEY_ID: YT3B99P9CV
+        ASC_ISSUER_ID: 69a6de75-6f67-47e3-e053-5b8c7c11a4d1
+    scripts:
+      - name: Test, sign and upload SkyeRDP
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          for name in IOS_DISTRIBUTION_P12_BASE64 IOS_DISTRIBUTION_P12_PASSWORD IOS_APPSTORE_PROFILE_BASE64 ASC_PRIVATE_KEY_BASE64; do
+            test -n "${!name:-}" || { echo "Missing: $name"; exit 1; }
+          done
+          for tool in xcodegen cmake ninja pkg-config; do
+            command -v "$tool" >/dev/null || brew install "$tool"
+          done
+          if ! command -v rustup >/dev/null; then
+            brew install rustup
+            export PATH="$(brew --prefix rustup)/bin:$PATH"
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export RUNNER_TEMP
+          RUNNER_TEMP=$(mktemp -d)
+          trap 'rm -rf "$RUNNER_TEMP"' EXIT
+          # Keep Codemagic numbers distinct from the initial GitHub builds.
+          export RELEASE_BUILD_NUMBER=$((1000 + PROJECT_BUILD_NUMBER))
+          cd app
+          bash scripts/fetch-glassact.sh
+          bash scripts/build-freerdp.sh
+          DUO_RDP=YES xcodegen generate
+          mkdir -p build/ci
+          xcodebuild test -project DuoDesktop.xcodeproj -scheme DuoDesktop \
+            -destination 'platform=iOS Simulator,name=iPhone Duo,OS=27.2' \
+            -derivedDataPath build/ci/DerivedData \
+            -resultBundlePath build/ci/RDPTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/ci/test.log
+          bash scripts/export-testflight.sh 2>&1 | tee build/ci/export.log
+          bash scripts/upload-testflight.sh build/testflight/export
+    artifacts:
+      - app/build/testflight/export/*.ipa
+      - app/build/testflight/SkyeRDP.xcarchive/dSYMs/**
+      - app/build/ci/*.log
+      - app/build/ci/*.xcresult
