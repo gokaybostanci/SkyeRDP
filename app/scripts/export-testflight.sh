@@ -27,7 +27,7 @@ printf '%s' "$IOS_DISTRIBUTION_P12_BASE64" | base64 --decode > "$private_dir/dis
 printf '%s' "$IOS_APPSTORE_PROFILE_BASE64" | base64 --decode > "$private_dir/profile.mobileprovision"
 security cms -D -i "$private_dir/profile.mobileprovision" > "$private_dir/profile.plist"
 python3 - <<'PY'
-import datetime, json, os, pathlib, plistlib
+import datetime, hashlib, json, os, pathlib, plistlib
 root = pathlib.Path(os.environ['SIGNING_DIR'])
 p = plistlib.loads((root / 'profile.plist').read_bytes())
 team, bundle = os.environ['APPLE_TEAM_ID'], os.environ['APP_BUNDLE_ID']
@@ -36,16 +36,18 @@ assert p['Entitlements']['application-identifier'].endswith('.' + bundle), 'Prof
 assert not p.get('ProvisionedDevices') and not p.get('ProvisionsAllDevices'), 'An App Store distribution profile is required'
 assert not p['Entitlements'].get('get-task-allow', False), 'Development profile is not suitable'
 assert p['ExpirationDate'].replace(tzinfo=datetime.timezone.utc) > datetime.datetime.now(datetime.timezone.utc), 'Profile expired'
+assert len(p['DeveloperCertificates']) == 1, 'Profile must select exactly one distribution certificate'
+signing_identity = hashlib.sha1(p['DeveloperCertificates'][0]).hexdigest().upper()
 (root / 'uuid').write_text(p['UUID'])
 options = dict(method='app-store-connect', destination='export', teamID=team, signingStyle='manual',
-               signingCertificate='Apple Distribution', provisioningProfiles={bundle: p['UUID']},
+               signingCertificate=signing_identity, provisioningProfiles={bundle: p['UUID']},
                manageAppVersionAndBuildNumber=False, uploadSymbols=True)
 (root / 'ExportOptions.plist').write_bytes(plistlib.dumps(options))
 spec = {'include': [{'path': 'project.yml'}], 'settings': {'base': {
     'CURRENT_PROJECT_VERSION': os.environ['RELEASE_BUILD_NUMBER'], 'MARKETING_VERSION': '0.1.0'}},
     'targets': {'DuoDesktop': {'settings': {'base': {
         'DEVELOPMENT_TEAM': team, 'CODE_SIGN_STYLE': 'Manual',
-        'CODE_SIGN_IDENTITY': 'Apple Distribution', 'PROVISIONING_PROFILE_SPECIFIER': p['UUID']}}}}}
+        'CODE_SIGN_IDENTITY': signing_identity, 'PROVISIONING_PROFILE_SPECIFIER': p['UUID']}}}}}
 pathlib.Path('project-signing-ci.json').write_text(json.dumps(spec))
 PY
 security create-keychain -p "$keychain_password" "$keychain"
