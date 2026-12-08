@@ -40,7 +40,7 @@ final class KVMGeneralTests: XCTestCase {
         XCTAssertTrue(mac.hasJetKVM && mac.hasKVM)
         XCTAssertEqual(box.jetkvmHost, "10.0.0.9")
         XCTAssertEqual(box.waysIn, [.jetkvm])
-        XCTAssertEqual(box.defaultWay, .jetkvm)
+        XCTAssertEqual(box.defaultWay, WayIn.inThisBuild.contains(.jetkvm) ? .jetkvm : nil)
         XCTAssertEqual(box.symbol(.jetkvm), "mediastick")
         XCTAssertFalse(off.hasKVM)
         XCTAssertEqual(ComputerReach.target(box, .jetkvm)?.port, 80)

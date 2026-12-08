@@ -282,7 +282,7 @@ struct RemoteDesktopScreen: View {
 
     private func scheduleResize() {
         resizeWork?.cancel()
-        session?.requestResize(nil)
+        session?.requestDesktopSize(nil)
         guard live else { return }
         let requested: CGSize
         if current.rdpSize == .automatic {
@@ -299,7 +299,7 @@ struct RemoteDesktopScreen: View {
         resizeStatus = "Waiting for display support; current size is kept if unavailable"
         let work = DispatchWorkItem {
             guard let active, session === active else { return }
-            active.requestResize(requested)
+            active.requestDesktopSize(requested)
             resizeWork = nil
         }
         resizeWork = work

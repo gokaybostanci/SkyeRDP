@@ -59,7 +59,7 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
     private var resizeWaitReported = false
     var onResizeStatus: (String) -> Void = { _ in }
 
-    func requestResize(_ size: CGSize?) {
+    func requestDesktopSize(_ size: CGSize?) {
         lock.withLock {
             requestedSize = size
             resizeRequestedAt = ProcessInfo.processInfo.systemUptime

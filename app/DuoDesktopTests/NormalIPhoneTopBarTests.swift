@@ -9,7 +9,22 @@ import XCTest
 @MainActor
 final class NormalIPhoneTopBarTests: XCTestCase {
 
-    enum Kind: String, CaseIterable { case screenSharing, terminal, jetkvm, remoteDesktop }
+    enum Kind: String, CaseIterable {
+        case screenSharing, terminal, jetkvm, remoteDesktop
+        static var allCases: [Kind] {
+            var kinds: [Kind] = [.screenSharing]
+            #if DUO_TERMINAL
+            kinds.append(.terminal)
+            #endif
+            #if DUO_JETKVM
+            kinds.append(.jetkvm)
+            #endif
+            #if DUO_RDP
+            kinds.append(.remoteDesktop)
+            #endif
+            return kinds
+        }
+    }
 
     static let names = ["Mac", "basement-mac-mini", "Guest Mac Studio in the Basement"]   // the last is 31 characters
 
@@ -148,11 +163,14 @@ final class NormalIPhoneTopBarTests: XCTestCase {
                 let items = TopRowTests.barGlass(in: bar.nav).filter { $0.minY < 140 }.sorted { $0.minX < $1.minX }
                 let label = try XCTUnwrap(Self.title(name, in: bar.nav), "\(what): the name is the bar's own title")
                 print("DUO-TEST normal-iphone bar \(what): title \(label) items \(items)")
-                XCTAssertEqual(items.count, 2, "\(what): back and the views, no name bubble")
+                // Back intentionally hides its shared background. Only the trailing view item has glass.
+                let navItem = try XCTUnwrap(bar.nav.topItem)
+                let back = try XCTUnwrap(TopBarBareBackTests.leadingItems(navItem).first)
+                XCTAssertTrue(back.hidesSharedBackground, "\(what): back stays bare")
+                XCTAssertEqual(items.count, 1, "\(what): only the views have a glass bubble")
                 for item in items {
                     XCTAssertFalse(label.intersects(item), "\(what): the title \(label) overlaps an item \(item)")
                 }
-                if let back = items.first { XCTAssertLessThan(back.maxX, label.minX, "\(what): back is left of the name") }
                 if let views = items.last { XCTAssertGreaterThan(views.minX, label.maxX, "\(what): the views are right of the name") }
             }
         }
@@ -164,9 +182,14 @@ final class NormalIPhoneTopBarTests: XCTestCase {
     func testDropDownListsEveryView() {
         let choices = SessionView.normalPhoneChoices(terminal: true, jetkvm: true)
         let items = ViewMenuButton.items(choices: choices, current: .centred)
-        XCTAssertEqual(items.map(\.view), choices)
-        XCTAssertEqual(items.filter(\.checked).map(\.view), [.centred])
-        XCTAssertEqual(items.map(\.symbol), choices.map(\.systemImage))
+        if choices.count > 1 {
+            XCTAssertEqual(items.map(\.view), choices)
+            XCTAssertEqual(items.filter(\.checked).map(\.view), [.centred])
+            XCTAssertEqual(items.map(\.symbol), choices.map(\.systemImage))
+        } else {
+            XCTAssertTrue(items.isEmpty, "a single view is a plain symbol, not a menu")
+            XCTAssertFalse(ViewMenuButton.opensMenu(choices))
+        }
         XCTAssertEqual(ViewMenuButton.shown(choices: choices, current: .centred), .centred)
     }
 
