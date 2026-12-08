@@ -33,6 +33,7 @@ final class TopBarAppleWayTests: XCTestCase {
     }
 
     /// The Terminal view's bar has the same trailing items as the other views, and no Hide Keyboard.
+    #if DUO_TERMINAL
     func testTerminalBarHasNoHideKeyboard() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         try TopRowTests.needsScreen(atLeast: 402, scene)
@@ -49,6 +50,8 @@ final class TopBarAppleWayTests: XCTestCase {
         XCTAssertFalse(terminal.contains("Hide Keyboard"), "no Hide Keyboard")
         XCTAssertNotNil(term.frames["selector"], "the switch is still on the bar")
     }
+
+    #endif
 
     /// The title menu offers what the name pill's menu did (`ScreenMenuItems`: All Screens, then each screen).
     func testTitleMenuListsTheScreenChoices() async throws {

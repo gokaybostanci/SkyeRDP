@@ -10,7 +10,12 @@ import XCTest
 @MainActor
 final class TopBarBareBackTests: XCTestCase {
 
-    enum Kind: String, CaseIterable { case screenSharing = "screen-sharing", terminal, jetkvm, rdp }
+    enum Kind: String, CaseIterable {
+        case screenSharing = "screen-sharing", jetkvm, rdp
+        #if DUO_TERMINAL
+        case terminal
+        #endif
+    }
 
     /// Back has no glass of its own; the views switch keeps its bubble on the right.
     func testBackIsBare() async throws {
@@ -66,11 +71,13 @@ final class TopBarBareBackTests: XCTestCase {
             Color.black.modifier(SessionTopRow(model: SessionModel(), title: name, notice: nil, hidden: false,
                                                view: .constant(.regular), leave: leave, preview: (name, nil),
                                                report: nil, rowWidth: 669, choicesForTest: choices))
+        #if DUO_TERMINAL
         case .terminal:
             let entry = terminalEntry(name)
             Color.black.modifier(TerminalTopBar(entry: entry, views: WayViewSwitch(entry: entry, current: .terminal,
                                                                                     normalPhone: false, leave: {}),
                                                 back: leave))
+        #endif
         case .jetkvm, .rdp:
             let line = kind == .jetkvm ? "JetKVM" : "Remote Desktop"
             Color.black
@@ -91,6 +98,7 @@ final class TopBarBareBackTests: XCTestCase {
     }
 
     /// The Terminal screen's real Duo bar holds back, the title and the views switch, and no Hide Keyboard.
+    #if DUO_TERMINAL
     func testTerminalBarHasNoHideKeyboard() async throws {
         let bar = try await Self.show(.terminal, name: "basement-mac-mini", width: 669, dark: false, leave: {})
         defer { bar.window.isHidden = true }
@@ -104,6 +112,8 @@ final class TopBarBareBackTests: XCTestCase {
         XCTAssertFalse(all.contains { $0.accessibilityIdentifier == "hideKeyboard" }, "no Hide Keyboard view")
         XCTAssertFalse(all.contains { $0.accessibilityLabel == "Hide Keyboard" }, "no Hide Keyboard label")
     }
+
+    #endif
 
     static func show(_ kind: Kind, name: String, width: CGFloat, dark: Bool, leave: @escaping () -> Void,
                      shot: String? = nil) async throws -> Shown {

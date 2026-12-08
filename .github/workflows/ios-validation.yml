@@ -37,6 +37,15 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Restore FreeRDP build
+        id: freerdp-cache
+        uses: actions/cache/restore@v4
+        with:
+          key: freerdp-xcode27.2-arm64-${{ hashFiles('app/scripts/build-freerdp.sh') }}
+          path: |
+            vendor/freerdp-build/FreeRDP.xcframework
+            vendor/freerdp-build/built-pins
+            vendor/freerdp-build/*-LICENSE.txt
       - name: Fetch dependencies and generate project
         working-directory: app
         run: |
@@ -44,6 +53,15 @@ jobs:
           bash scripts/fetch-glassact.sh
           bash scripts/build-freerdp.sh
           DUO_RDP=YES xcodegen generate
+      - name: Save FreeRDP build
+        if: steps.freerdp-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.freerdp-cache.outputs.cache-primary-key }}
+          path: |
+            vendor/freerdp-build/FreeRDP.xcframework
+            vendor/freerdp-build/built-pins
+            vendor/freerdp-build/*-LICENSE.txt
       - name: Test on iPhone Duo simulator
         working-directory: app
         run: |
