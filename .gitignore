@@ -5,3 +5,7 @@ app/build/
 DerivedData/
 .DS_Store
 app/private-names.local.txt
+app/project-signing-ci.json
+*.p12
+*.p8
+*.mobileprovision

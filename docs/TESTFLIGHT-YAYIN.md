@@ -10,7 +10,24 @@ Mac satın almak gerekmiyor; bu native iOS projesinin derlemesi yine macOS/Xcode
 
 ## Hazır olan
 
-`.github/workflows/ios-validation.yml`: elle başlatılan, Apple anahtarı istemeyen bulut derleme/test akışı. Simulator testlerini ve imzasız cihaz Release derlemesini yapıp günlükleri saklar. Henüz GitHub'a gönderilmedi veya çalıştırılmadı. İmzasız çıktı telefona kurulamaz.
+Depo: https://github.com/gokaybostanci/SkyeRDP
+
+`.github/workflows/ios-validation.yml`: elle başlatılan, Apple anahtarı istemeyen bulut derleme/test akışı. Simulator testlerini ve imzasız cihaz Release derlemesini yapıp günlükleri saklar. İlk bulut çalışması 8 Aralık 2026'da başlatıldı. İmzasız çıktı telefona kurulamaz.
+
+`.github/workflows/testflight-export.yml`: aynı commit'in başarılı doğrulamasını arar, imzalı cihaz arşivini ve App Store Connect biçiminde IPA'yı üretir. Apple'a yükleme veya mağaza başvurusu yapmaz. İmzalı derleme henüz çalıştırılmadı.
+
+Uygulama adı: **SkyeRDP**. Önerilen Bundle ID: `com.gokaybostanci.skyerdp` (Apple portalındaki kaydı henüz doğrulanmadı).
+
+### GitHub imzalama kurulumu
+
+Repository Settings → Secrets and variables → Actions:
+
+- Variable `APPLE_TEAM_ID`: Apple Developer takım kimliği.
+- Secret `IOS_DISTRIBUTION_P12_BASE64`: özel anahtarını içeren Apple Distribution .p12 dosyasının base64 içeriği.
+- Secret `IOS_DISTRIBUTION_P12_PASSWORD`: .p12 parolası.
+- Secret `IOS_APPSTORE_PROFILE_BASE64`: bu Bundle ID için App Store dağıtım profilinin base64 içeriği.
+
+Ardından başarılı doğrulamaya sahip commit üzerinde **Export signed TestFlight IPA** çalıştırılır. Sonuç Actions artifact'ındaki IPA'dır. Anahtarlar geçici keychain'e alınır, işlem sonunda temizlenir. Team ID, profil tipi, Bundle ID ve profil süresi arşivlemeden önce kontrol edilir.
 
 ## Hesaba bağlamak için gereken bilgiler
 
