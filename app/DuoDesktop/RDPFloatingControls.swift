@@ -133,14 +133,17 @@ struct RDPFloatingControls<Extra: View>: View {
                 Button("Fit Screen", systemImage: "arrow.down.right.and.arrow.up.left", action: fit)
                 Button("Move Controls to Other Side") { right.toggle() }
                 Button("Special Keys", systemImage: "command") { release(); showingKeys = true }
-                extra()
-                Menu("Always Show") {
-                    ForEach(RDPPanelItem.allCases) { choice in
-                        Toggle(choice.label, isOn: Binding(get: { pinned.contains(choice) }, set: { on in
-                            var set = pinned
-                            if on { set.insert(choice) } else { set.remove(choice) }
-                            pinnedRaw = RDPPanelItem.raw(set)
-                        }))
+                // Settings in their own submenu, so the menu stays short and Disconnect stays on screen sideways.
+                Menu("Settings", systemImage: "slider.horizontal.3") {
+                    extra()
+                    Menu("Always Show") {
+                        ForEach(RDPPanelItem.allCases) { choice in
+                            Toggle(choice.label, isOn: Binding(get: { pinned.contains(choice) }, set: { on in
+                                var set = pinned
+                                if on { set.insert(choice) } else { set.remove(choice) }
+                                pinnedRaw = RDPPanelItem.raw(set)
+                            }))
+                        }
                     }
                 }
                 Button("Disconnect", systemImage: "arrow.backward", action: back)
