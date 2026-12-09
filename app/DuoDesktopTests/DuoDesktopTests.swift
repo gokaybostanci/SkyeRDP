@@ -2240,7 +2240,16 @@ final class ModifierRuleTests: XCTestCase {
     /// dark), pressed a different grey, held the accent fill. One proof per state, both appearances.
     @MainActor
     func testKeyFillsMatchTheSystemKeyboard() throws {
+        // A loaded simulator can hand back a blank first render: draw again (a few times) before judging.
         func pixel(lit: Bool, pressed: Bool = false, scheme: ColorScheme) throws -> (r: Int, g: Int, b: Int, a: Int) {
+            var p = try render(lit: lit, pressed: pressed, scheme: scheme)
+            for _ in 0..<4 where p.a == 0 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+                p = try render(lit: lit, pressed: pressed, scheme: scheme)
+            }
+            return p
+        }
+        func render(lit: Bool, pressed: Bool, scheme: ColorScheme) throws -> (r: Int, g: Int, b: Int, a: Int) {
             let r = ImageRenderer(content: KeyFace(content: .text("⌘"), lit: lit, pressed: pressed)
                 .frame(width: 52, height: 38).environment(\.colorScheme, scheme))
             r.scale = 1
