@@ -22,6 +22,20 @@ struct MacListScreen: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    HStack(spacing: 14) {
+                        Image("SkyRDPBrand").resizable().scaledToFit()
+                            .frame(width: 56, height: 56)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("SkyeRDP").font(.title2.weight(.bold))
+                            Text("by Skysoft").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, 4)
+                    .listRowBackground(Color.clear)
+                }
                 if list.store.computers.isEmpty {
                     // Plan §5.1: a new install (or the public build) starts here.
                     Section {
@@ -34,27 +48,20 @@ struct MacListScreen: View {
                         }
                     }
                 } else {
-                    // One list, no sections, in the order added. Milestone 3 and project notes (name-opens-default):
-                    // one line each, the light, the name (its Opens In way), the three way-in icons, then the (i)
-                    // (`ComputerListRow`).
                     Section {
-                        ForEach(list.store.computers) { e in
-                            ComputerListRow(entry: e, columns: WayIn.inThisBuild,
-                                            look: { WayLook.of(e, $0, mac: list.reach[e.id], reach: ComputerReach.shared) },
-                                            light: ComputerLight.of(e, mac: list.reach[e.id], reach: ComputerReach.shared),
-                                            openDefault: { ComputerNav.shared.openDefault(e) },
-                                            settings: { settingsFor = e.id },
-                                            open: { open(e, in: $0) },
-                                            add: { addingWay = AddWayTarget(id: e.id, way: $0) })
-                            // Shorter rows: the icons' own 44 pt touch targets give the height, so the list's extra top
-                            // and bottom padding goes; the last icon's target reaches close to the edge.
-                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 8))
-                            .swipeActions(edge: .trailing) {
-                                Button("Remove", role: .destructive) { removing = e }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 156, maximum: 320), spacing: 14)], spacing: 14) {
+                            ForEach(list.store.computers) { entry in
+                                ConnectionCard(entry: entry,
+                                    connect: { ComputerNav.shared.openDefault(entry) },
+                                    edit: { settingsFor = entry.id },
+                                    remove: { removing = entry })
                             }
                         }
+                        .padding(.vertical, 8)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                        .listRowBackground(Color.clear)
                     } footer: {
-                        Text(ListWords.footer)
+                        Text("Tap a computer to connect. Open its menu to edit connection settings.")
                     }
                 }
 

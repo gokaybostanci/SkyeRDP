@@ -77,12 +77,13 @@ struct AboutList: View {
     var body: some View {
             List {
                 Section {
+                    LabeledContent("SkyeRDP", value: "by Skysoft")
                     LabeledContent("Version", value: AboutView.version)
                     LabeledContent("Glass Act") {
                         Text(String(AboutView.glassActCommit.prefix(12))).font(.body.monospaced())
                     }
                 } footer: {
-                    Text("Duo Desktop is built on Glass Act’s viewer library, pinned to this commit.")
+                    Text("SkyeRDP by Skysoft is based on Duo Desktop and Glass Act’s viewer library. Original licences and acknowledgements are preserved below.")
                 }
                 Section {
                     // The picture's rate, moved here from the keys sheet (it read "—" outside a session).

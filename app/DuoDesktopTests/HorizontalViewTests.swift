@@ -110,16 +110,20 @@ final class HorizontalViewTests: XCTestCase {
         }
         // Shift: the next letter is capital (shift flag), then shift lets go.
         m.page = .letters
+        XCTAssertEqual(m.label(.char("a")), "a")
         m.tapShift(at: 100)
+        XCTAssertEqual(m.label(.char("a")), "A")
         var e = sent(.char("a"))
         XCTAssertEqual(e[0].x, 0)
         XCTAssertEqual(UInt32(truncatingIfNeeded: e[0].a) & MacKeyFlags.shift, MacKeyFlags.shift)
         XCTAssertEqual(m.shift, .off)
+        XCTAssertEqual(m.label(.char("a")), "a")
         e = sent(.char("a"))
         XCTAssertEqual(UInt32(truncatingIfNeeded: e[0].a) & MacKeyFlags.shift, 0)
         // Double tap = caps lock: stays on.
         m.tapShift(at: 200); m.tapShift(at: 200.2)
         XCTAssertEqual(m.shift, .locked)
+        XCTAssertEqual(m.label(.char("b")), "B")
         _ = sent(.char("b"))
         XCTAssertEqual(m.shift, .locked)
         // Space, return; the page keys send nothing and change the page.

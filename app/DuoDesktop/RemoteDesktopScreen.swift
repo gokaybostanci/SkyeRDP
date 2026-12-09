@@ -146,6 +146,9 @@ struct RemoteDesktopScreen: View {
         }
         .onAppear { wire(); start() }
         .onDisappear {
+            if store.entry(entry.id) != nil, let frame = picture.lastFrame {
+                ConnectionPreviews.shared.save(frame, for: entry.id)
+            }
             resizeWork?.cancel(); resizeWork = nil
             picture.onBoundsChange = nil
             picture.gestures.enabled = false
@@ -334,7 +337,7 @@ struct RemoteDesktopScreen: View {
         }
         .frame(width: size.width, height: visibleHeight, alignment: .top)
         .background {
-            MacTypingField(up: up, state: parts.keyboard, pinned: phase == .password && !showBack,
+            MacTypingField(up: up, state: parts.keyboard, pinned: phase == .password && !live && !showBack,
                            macKeysBar: false, keyboardType: .default)
                 .frame(width: 1, height: 1)
         }
@@ -629,6 +632,7 @@ final class TrustAnswer: @unchecked Sendable {
 /// black edges (Whole Screen), or zoomed with the pointer kept in the middle (Follow Pointer). Our pointer arrow is
 /// drawn over it at the position sent (Windows sends its pointer's shape apart from the picture).
 final class RDPPictureView: UIView {
+    private(set) var lastFrame: CVPixelBuffer?
     private let video = VideoView()
     private let arrow = UIImageView()
     var canvas = (width: 1920, height: 1080) {
@@ -718,6 +722,7 @@ final class RDPPictureView: UIView {
     }
 
     func show(_ pb: CVPixelBuffer) {
+        lastFrame = pb
         var format: CMVideoFormatDescription?
         CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pb, formatDescriptionOut: &format)
         guard let format else { return }

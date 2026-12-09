@@ -298,7 +298,7 @@ final class TouchKeyboardModel {
 
     func label(_ key: TouchKey) -> String {
         switch key {
-        case let .char(c): page == .letters ? c.uppercased() : String(c)
+        case let .char(c): page == .letters && shift != .off ? c.uppercased() : String(c)
         case .shift, .delete, .ret: ""
         case let .page(p): p == .letters ? "ABC" : p == .numbers ? "123" : "#+="
         case .space: "space"

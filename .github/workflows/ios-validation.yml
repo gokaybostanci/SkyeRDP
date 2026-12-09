@@ -94,3 +94,31 @@ jobs:
             vendor/freerdp-build/*-make.log
           if-no-files-found: ignore
           retention-days: 14
+      - name: Verify SkyeRDP interface
+        working-directory: app
+        run: |
+          set -euo pipefail
+          xcodebuild test -project DuoDesktop.xcodeproj -scheme DuoDesktopUITests \
+            -destination 'platform=iOS Simulator,name=iPhone Duo,OS=27.2' \
+            -derivedDataPath build/ci/DerivedData \
+            -resultBundlePath build/ci/InterfaceTests.xcresult \
+            -only-testing:DuoDesktopUITests/SkyeRDPInterfaceTests \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/ci/interface-test.log
+      - name: Export interface screenshots
+        if: always()
+        working-directory: app
+        run: |
+          if [ -d build/ci/InterfaceTests.xcresult ]; then
+            xcrun xcresulttool export attachments --path build/ci/InterfaceTests.xcresult --output-path build/ci/screenshots
+          fi
+      - name: Save interface results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-interface-results
+          path: |
+            app/build/ci/interface-test.log
+            app/build/ci/InterfaceTests.xcresult
+            app/build/ci/screenshots
+          if-no-files-found: ignore
+          retention-days: 14

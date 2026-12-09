@@ -640,6 +640,7 @@ final class MacStore {
     /// This iPhone's own secrets and pins for a computer, in every build (review finding 2): the Mac password for
     /// Unlock Automatically, the JetKVM password, and the Terminal's SSH key pins.
     private func forgetHere(_ e: MacEntry) {
+        ConnectionPreviews.shared.remove(e.id)
         passwords.delete(macID: e.id)
         AutoUnlockFailures.set(e.id, failed: false, in: defaults)
         rdpPasswords.delete(pcID: e.id)

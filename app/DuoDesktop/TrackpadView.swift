@@ -24,8 +24,9 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         KeyFeedback.tap()
     }
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        !pendingDrag && engine?.dragging != true && engine?.scrollHeld != true
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === rightPress else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
+        return !pendingDrag && engine?.dragging != true && engine?.scrollHeld != true
     }
     private static let tapMaxDuration: TimeInterval = 0.3
     private static let tapMaxTravel: CGFloat = 8
