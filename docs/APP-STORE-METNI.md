@@ -1,6 +1,6 @@
 # SKY RDP: App Store metinleri
 
-9 Aralık 2026. App Store Connect → Uygulama → Dağıtım → App Store sekmesine yapıştırılacak metinler. Karakter sınırları Apple'ın sınırlarıdır; her alanın uzunluğu yanında yazıyor.
+9 Aralık 2026. Türkçe metinler App Store Connect'e girildi (build 1004 ile). App Store Connect → Uygulama → Dağıtım → App Store sekmesine yapıştırılacak metinler. Karakter sınırları Apple'ın sınırlarıdır; her alanın uzunluğu yanında yazıyor.
 
 Kurallar: Ad, alt başlık ve anahtar kelimelerde başka bir şirketin markası (Microsoft, Windows, Remote Desktop, Duo Desktop) kullanılmaz (App Review 2.3.7 ve 5.2). Açıklamada "Windows bilgisayarınıza bağlanın" gibi uyumluluk bildiren ifade serbesttir. Metinde ancak yapıda gerçekten olan özellik anlatılır; mağaza sürümünde yalnızca RDP açık olduğu için Terminal, KVM ve iCloud eşitleme anlatılmadı.
 
@@ -11,41 +11,41 @@ Kurallar: Ad, alt başlık ve anahtar kelimelerde başka bir şirketin markası 
 **Alt başlık** (30): `iPhone Duo için RDP istemcisi` (29)
 
 **Tanıtım metni** (170):
-Windows bilgisayarınız artık cebinizde. Açık iPhone Duo'da üstte ekran, altta trackpad ve klavye; normal iPhone'da tam ekran dokunmatik kontrol.
+Windows bilgisayarınız cebinizde: iPhone'da ve açık iPhone Duo'da tam ekran masaüstü, taşınabilir kontroller, dokunmatik ve trackpad kontrol, Türkçe yazma.
 
 **Anahtar kelimeler** (100, virgülle, boşluksuz):
-`rdp,uzak,masaüstü,remote,desktop,pc,bilgisayar,erişim,skysoft,duo,trackpad,klavye,sunucu,ofis`
+`rdp,uzak masaüstü,remote desktop,pc,bilgisayar,erişim,skysoft,duo,trackpad,klavye,fare,pano,sunucu`
 
 **Açıklama** (4000):
 
-SKY RDP, Windows bilgisayarınıza Uzak Masaüstü Protokolü (RDP) ile iPhone'dan bağlanmanızı sağlayan ücretsiz bir uzak masaüstü istemcisidir. iPhone Duo'nun iki yarısını kullanacak şekilde tasarlandı: ekran bir yarıda, kontroller öbür yarıda. Parmağınız tıklayacağınız yeri hiç kapatmaz.
+SKY RDP, iPhone'unuzdan kendi Windows bilgisayarınıza Uzak Masaüstü Protokolü (RDP) ile bağlanmanızı sağlayan ücretsiz, açık kaynaklı bir uzak masaüstü uygulamasıdır. iPhone Duo için yazılmış Duo Desktop projesine dayanır: açık iPhone Duo'nun büyük ekranında da, her iPhone'da da Windows masaüstünü tam ekran gösterir.
 
-iPHONE DUO İÇİN
-• Açık ve dik tutuş: üst yarıda bilgisayarın ekranı, alt yarıda trackpad, klavye ve bilgisayarın kendi tuşları. Dizüstü bilgisayar gibi çalışırsınız.
-• Yan tutuş: geniş bir ekran, yanlarda trackpad ve tuşlar.
-• Klavyeyi gizlediğinizde ekran büyür; trackpad modu seçiliyse trackpad yerinde kalır.
-
-NORMAL iPHONE'LARDA
-• Tam ekran uzak masaüstü ve yüzen kontrol düğmeleri.
-• Doğrudan dokunma: dokun ve tıkla, iki kez dokun ve çift tıkla, basılı tut ve sağ tıkla, basılı tutup sürükle, tek parmakla kaydır.
-• İki parmakla 4 kata kadar yakınlaştırma ve kaydırma; küçük yazılar tam boyutta okunur.
-• İsterseniz dokunmatik yerine trackpad modu.
+iPHONE DUO VE TÜM iPHONE'LAR
+• Tam ekran uzak masaüstü; açık iPhone Duo'nun büyük ekranında geniş çalışma alanı
+• İstediğiniz kenara taşınabilen kontrol paneli
+• Klavye açıldığında masaüstü klavyenin üstüne sığar; dik ve yan tutuş
+• Doğrudan dokunma: dokunarak tıklama, uzun basarak sağ tıklama, basılı tutup sürükleme, tek parmakla kaydırma
+• Ya da tüm ekranı trackpad olarak kullanma
+• İki parmakla 4 kata kadar yakınlaştırma ve ekrana sığdırma
+• iOS klavyesiyle Türkçe ve Unicode metin girişi, özel PC tuşları
+• Bluetooth farede sağ tık ve tekerlek
 
 BAĞLANTI
-• Otomatik çözünürlük: Windows masaüstü, telefonunuzun ekranına ve dönüşüne göre yeniden bağlanmadan boyutlanır (sunucu destekliyorsa).
-• Metin panosu: bilgisayarda kopyaladığınızı iPhone'da yapıştırın, iPhone'dan bilgisayara gönderin. İstediğiniz an kapatabilirsiniz.
-• Kayıtlı bağlantı kartları ve son oturum önizlemeleri.
-• NLA ve TLS desteği, sertifika doğrulama. Parolalar iOS Anahtar Zinciri'nde saklanır.
-• Face ID ile uygulama kilidi.
+• Otomatik çözünürlük: Windows masaüstü, ekranınıza ve dönüşe göre yeniden bağlanmadan boyutlanır (sunucu destekliyorsa)
+• iPhone ile bilgisayar arasında metin kopyalama ve yapıştırma; istediğiniz an kapatabilirsiniz
+• Son oturum önizlemeli bağlantı kartları ve düzenlenebilir bağlantı ayarları
+• NLA ve TLS, sertifika doğrulama; parolalar iOS Anahtar Zinciri'nde
+• Face ID ile uygulama kilidi
 
 GİZLİLİK
-SKY RDP doğrudan kendi bilgisayarınıza bağlanır. Ekranınız, klavye girişiniz ve panonuz Skysoft sunucularından geçmez ve kaydedilmez. Reklam, izleme veya analiz yoktur.
+SKY RDP doğrudan sizin belirttiğiniz bilgisayara bağlanır. Ekranınız, klavye girişiniz ve panonuz Skysoft sunucularından geçmez ve kaydedilmez. Reklam, izleme veya analiz yoktur.
 
 GEREKENLER
-• Uzak Masaüstü açık bir Windows bilgisayar (Pro, Enterprise veya Education sürümü) ya da bir Windows sunucu.
-• Bilgisayara ağ üzerinden erişim: aynı yerel ağ, VPN veya yöneticinizin sağladığı bağlantı.
+• Uzak Masaüstü açık bir Windows bilgisayar (Pro, Enterprise veya Education) ya da Windows Server ve oturum bilgileri
+• Bilgisayara ağ üzerinden erişim: aynı yerel ağ, VPN veya yöneticinizin sağladığı bağlantı
+Kurumsal ilkeler pano paylaşımını veya çözünürlük değişikliğini sınırlayabilir. SKY RDP bilgisayar veya bulut masaüstü aboneliği sağlamaz.
 
-SKY RDP, açık kaynak Duo Desktop projesine (MIT lisansı) dayanan bağımsız bir Skysoft uygulamasıdır; Duo Desktop'un resmî sürümü değildir. Açık kaynak lisans bildirimleri uygulamanın Hakkında ekranında yer alır.
+SKY RDP, açık kaynak Duo Desktop projesine (MIT lisansı) dayanan bağımsız bir Skysoft uygulamasıdır; Duo Desktop'un resmî sürümü değildir. Lisans bildirimleri uygulamanın Hakkında ekranındadır.
 
 Destek: skysoft.com.tr
 
@@ -56,22 +56,19 @@ Destek: skysoft.com.tr
 **Subtitle** (30): `RDP client made for iPhone Duo` (30)
 
 **Promotional text** (170):
-Your Windows PC, in your pocket. On an open iPhone Duo, the screen on top and a trackpad and keyboard below; on any iPhone, full-screen touch control.
+Your Windows PC in your pocket: a full-screen desktop on iPhone and the open iPhone Duo, movable controls, touch and trackpad control.
 
 **Keywords** (100):
 `rdp,remote,desktop,pc,access,server,work,trackpad,keyboard,skysoft,duo,office,admin,control`
 
 **Description**:
 
-SKY RDP is a free remote desktop client that connects your iPhone to a Windows PC over the Remote Desktop Protocol (RDP). It is built for the two halves of iPhone Duo: the picture on one half, the controls on the other, so your finger never covers what it points at.
+SKY RDP is a free remote desktop client that connects your iPhone to a Windows PC over the Remote Desktop Protocol (RDP). It builds on Duo Desktop, made for iPhone Duo: the Windows desktop fills the open Duo's large screen and every iPhone's screen.
 
-ON iPHONE DUO
-• Open and upright: the PC's screen on the top half; a trackpad, keyboard and the PC's own keys on the bottom half. Work like on a laptop.
-• Sideways: a wide picture with the trackpad and keys at the sides.
-• Hide the keyboard and the picture grows; in trackpad mode the trackpad stays.
-
-ON ANY iPHONE
-• Full-screen remote desktop with floating controls.
+ON iPHONE DUO AND EVERY iPHONE
+• Full-screen remote desktop; the open iPhone Duo's large screen gives a wide workspace.
+• A control panel you can move to either side.
+• With the keyboard up, the desktop fits above it; upright or sideways.
 • Direct touch: tap to click, double-tap to double-click, hold for right-click, hold and move to drag, swipe with one finger to scroll.
 • Pinch to zoom up to 4× and pan with two fingers; small text reads at full size.
 • Or switch to trackpad mode.
