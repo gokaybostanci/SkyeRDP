@@ -89,6 +89,8 @@ struct RDPFloatingControls<Extra: View>: View {
         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.primary.opacity(0.12)))
         .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
         .position(x: centre.x + translation.width, y: centre.y + translation.height)
+        // A container's identifier would otherwise replace its buttons' own (keyboardButton, rdpControls…).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("rdpFloatingPanel")
     }
 
