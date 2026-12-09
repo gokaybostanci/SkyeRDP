@@ -32,7 +32,8 @@ final class SkyeRDPInterfaceTests: XCTestCase {
         attach(app, name: "RDP-pinch-zoom-full-screen")
         let handle = app.descendants(matching: .any)["rdpPanelHandle"].firstMatch
         let target = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
-        handle.press(forDuration: 0.1, thenDragTo: target)
+        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: target)
         let rightSide = NSPredicate { _, _ in handle.frame.midX > app.frame.midX }
         expectation(for: rightSide, evaluatedWith: handle)
         waitForExpectations(timeout: 5)
