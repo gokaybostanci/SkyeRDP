@@ -8,7 +8,8 @@ final class SkyeRDPInterfaceTests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         app.launchArguments = ["--no-app-lock", "--force-open-layout", "--rdp-demo",
                                "--open-computer", "Skysoft Workstation", "--open-way", "screenSharing",
-                               "-rdp.directTouch", "NO", "-rdp.panel.right", "NO"]
+                               "-rdp.directTouch", "NO"]
+        // No `-rdp.panel.right` here: a launch argument would pin the setting and the move could not change it.
         app.launch()
         let keyboard = app.buttons["keyboardButton"]
         XCTAssertTrue(keyboard.waitForExistence(timeout: 15))
@@ -34,10 +35,11 @@ final class SkyeRDPInterfaceTests: XCTestCase {
         // Synthesized drags do not reliably reach the SwiftUI drag gesture in the simulator;
         // the menu moves the panel the same way (dragging is checked on a device).
         XCTAssertTrue(handle.exists)
+        let startedRight = handle.frame.midX > app.frame.midX
         app.buttons["rdpControls"].tap()
         app.buttons["Move Controls to Other Side"].tap()
-        let rightSide = NSPredicate { _, _ in handle.frame.midX > app.frame.midX }
-        expectation(for: rightSide, evaluatedWith: handle)
+        let otherSide = NSPredicate { _, _ in (handle.frame.midX > app.frame.midX) != startedRight }
+        expectation(for: otherSide, evaluatedWith: handle)
         waitForExpectations(timeout: 5)
         keyboard.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
