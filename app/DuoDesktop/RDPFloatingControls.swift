@@ -38,7 +38,8 @@ struct RDPFloatingControls<Extra: View>: View {
                 .contentShape(Rectangle())
                 .accessibilityLabel("Move controls")
                 .accessibilityIdentifier("rdpPanelHandle")
-                .gesture(DragGesture(minimumDistance: 3)
+                // Global space: the panel follows the finger, so local translation would stay near zero.
+                .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
                     .updating($translation) { value, state, _ in state = value.translation }
                     .onEnded { value in
                         right = centre.x + value.translation.width > size.width / 2

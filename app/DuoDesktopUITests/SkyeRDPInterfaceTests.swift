@@ -33,7 +33,7 @@ final class SkyeRDPInterfaceTests: XCTestCase {
         let handle = app.descendants(matching: .any)["rdpPanelHandle"].firstMatch
         let target = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
         handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: target)
+            .press(forDuration: 0.3, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.2)
         let rightSide = NSPredicate { _, _ in handle.frame.midX > app.frame.midX }
         expectation(for: rightSide, evaluatedWith: handle)
         waitForExpectations(timeout: 5)
