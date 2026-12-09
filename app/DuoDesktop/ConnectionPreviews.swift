@@ -70,14 +70,14 @@ struct ConnectionCard: View {
             Button(action: connect) {
                 GeometryReader { proxy in
                     ZStack {
-                        Color(red: 0.025, green: 0.055, blue: 0.12)
+                        Color(red: 0.043, green: 0.055, blue: 0.078)
                         if let preview {
                             Image(uiImage: preview).resizable().scaledToFit()
                                 .frame(width: proxy.size.width, height: proxy.size.height)
                         } else {
                             Image(systemName: "desktopcomputer")
                                 .font(.system(size: 48, weight: .ultraLight))
-                                .foregroundStyle(.cyan.opacity(0.8))
+                                .foregroundStyle(.red.opacity(0.85))
                                 .offset(y: -18)
                         }
                         LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom)

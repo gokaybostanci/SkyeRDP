@@ -142,7 +142,7 @@ final class RDPInput: InputSink {
             out(.mouse(flags: RDPFlags.move, x: clampX(x), y: clampY(y)))
             note(x, y)
         case InputKind.buttonDown, InputKind.buttonUp:
-            let button = b == 1 ? RDPFlags.right : RDPFlags.left
+            let button: UInt16 = b == 2 ? 0x4000 : b == 1 ? RDPFlags.right : RDPFlags.left
             out(.mouse(flags: button | (kind == InputKind.buttonDown ? RDPFlags.down : 0), x: clampX(x), y: clampY(y)))
             note(x, y)
         case InputKind.scrollPoints:

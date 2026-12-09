@@ -80,6 +80,16 @@ struct RemoteDesktopScreen: View {
     /// Whole Screen or Follow Pointer (a normal iPhone upright: Follow Pointer, as for a Mac).
     @State private var view: SessionView
     @State private var keyboardInset: CGFloat = 0
+    @State private var keyboardTop: CGFloat?
+    @State private var scrollMode = false
+    @State private var displayedZoom: CGFloat = 1
+    @State private var nativeMouse = RDPNativeMouse()
+    @State private var phoneClipboard = RDPPhoneClipboard()
+    @State private var clipboardReady = false
+    @State private var clipboardToken: UInt64 = 0
+    @State private var pendingPaste: UInt64?
+    @State private var clipboardNotice: String?
+    @AppStorage("rdp.clipboard.autoSend") private var autoClipboard = true
     @State private var more = false
     @State private var typing = true
     @State private var wideTyping = false
@@ -96,7 +106,7 @@ struct RemoteDesktopScreen: View {
         self.store = store
         self.leave = leave
         _controls = State(initialValue: RDPControls(screen: (store.entry(entry.id) ?? entry).rdpScreen))
-        _view = State(initialValue: PhoneKind.current ? .centred : .regular)
+        _view = State(initialValue: .regular)
     }
 
     private var current: MacEntry { store.entry(entry.id) ?? entry }
@@ -109,7 +119,7 @@ struct RemoteDesktopScreen: View {
         NavigationStack {
             GeometryReader { proxy in
                 let wide = SessionLayout.isHorizontal(proxy.size)
-                systemKeyboardLayout(proxy.size, up: wide ? $wideTyping : $typing, showBack: wide)
+                systemKeyboardLayout(proxy.size, originY: proxy.frame(in: .global).minY, up: wide ? $wideTyping : $typing)
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
                 .onChange(of: wide, initial: true) { _, now in
                     if wideNow != now { wideNow = now }
@@ -120,16 +130,19 @@ struct RemoteDesktopScreen: View {
                     picture.follow = !directTouch && !now && view == .centred
                 }
             }
-            .background { KeyboardGuideReader { keyboardInset = $0 }.ignoresSafeArea() }
+            .ignoresSafeArea(.all)
+            .background {
+                KeyboardGuideReader(onChange: { keyboardInset = $0 }, onWindowTop: { keyboardTop = $0 })
+                    .ignoresSafeArea()
+            }
             .onChange(of: keyboardInset) { old, new in
-                if new > old { picture.resetViewport() }
+                if new != old { picture.resetViewport() }
             }
             .ignoresSafeArea(.keyboard)
-            .background(wideNow ? Color.black : RDPTopBar.behind.colour)
-            .statusBarHidden(wideNow)
-            .persistentSystemOverlays(wideNow ? .hidden : .automatic)
-            .modifier(RDPTopBar(entry: current, normalPhone: normalPhone, hidden: wideNow,
-                                view: Binding(get: { view }, set: { choose($0) }), back: goBack))
+            .background(Color.black)
+            .statusBarHidden(true)
+            .persistentSystemOverlays(.hidden)
+            .toolbar(.hidden, for: .navigationBar)
         }
         .alert("Connect to \(entry.name)?", isPresented: $takeover) {
             Button("Connect") { connect(with: pendingPassword(), typed: pendingTyped) }
@@ -144,14 +157,17 @@ struct RemoteDesktopScreen: View {
         } message: {
             Text(RDPTrust.firstUseText(name: entry.name, address: hostAddress ?? "", fingerprint: trustFingerprint ?? ""))
         }
-        .onAppear { wire(); start() }
+        .onAppear { wire(); nativeMouse.engine = parts.trackpad; nativeMouse.start(); nativeMouse.enabled = live; start() }
         .onDisappear {
+            nativeMouse.stop()
+            pendingPaste = nil
             if store.entry(entry.id) != nil, let frame = picture.lastFrame {
                 ConnectionPreviews.shared.save(frame, for: entry.id)
             }
             resizeWork?.cancel(); resizeWork = nil
             picture.onBoundsChange = nil
             picture.gestures.enabled = false
+            nativeMouse.enabled = false
             controls.releaseAll(); session?.stop(); held.password = nil
         }
         .onChange(of: directTouch) { _, value in
@@ -159,7 +175,17 @@ struct RemoteDesktopScreen: View {
             picture.gestures.direct = value
             picture.follow = !value && !wideNow && view == .centred
         }
-        .onChange(of: live, initial: true) { _, value in picture.gestures.enabled = value }
+        .onChange(of: live, initial: true) { _, value in
+            picture.gestures.enabled = value; nativeMouse.enabled = value
+            if !value { clipboardReady = false; pendingPaste = nil }
+        }
+        .onChange(of: scrollMode) { _, value in
+            if value { parts.trackpad.pressScroll() } else { parts.trackpad.releaseScroll() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in syncPhoneClipboard() }
+        .alert("Clipboard", isPresented: Binding(get: { clipboardNotice != nil }, set: { if !$0 { clipboardNotice = nil } })) {
+            Button("OK", role: .cancel) { clipboardNotice = nil }
+        } message: { Text(clipboardNotice ?? "") }
         .onChange(of: current.rdpSize) { _, _ in scheduleResize() }
         .alert("Desktop controls", isPresented: $help) {
             Button("OK", role: .cancel) {}
@@ -168,6 +194,7 @@ struct RemoteDesktopScreen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             picture.gestures.enabled = false
+            nativeMouse.enabled = false
             controls.releaseAll()
         }
         // Leaving for the background (iOS stops the link) or locking: Windows keeps the session, disconnected; coming
@@ -181,7 +208,8 @@ struct RemoteDesktopScreen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             picture.gestures.enabled = live && AppAccess.isOpen
-            if AppAccess.isOpen { comeBack() }
+            nativeMouse.enabled = live && AppAccess.isOpen
+            if AppAccess.isOpen { comeBack(); syncPhoneClipboard() }
         }
         .onChange(of: phase, initial: true) { _, now in
             // At the password prompt, Duo Desktop's keyboard types into the Password field and Return connects.
@@ -208,6 +236,8 @@ struct RemoteDesktopScreen: View {
         picture.gestures.direct = directTouch
         picture.gestures.enabled = live
         picture.onBoundsChange = { scheduleResize() }
+        picture.onZoomChanged = { displayedZoom = $0 }
+        picture.onMouseHover = { [nativeMouse] over in nativeMouse.overDesktop = over }
         controls.input.onPointer = { [weak pic] x, y in pic?.pointer(x: x, y: y) }
         pic.pointer(x: controls.input.canvas.width / 2, y: controls.input.canvas.height / 2)
         #if targetEnvironment(simulator)
@@ -236,37 +266,21 @@ struct RemoteDesktopScreen: View {
                 .opacity(live ? 1 : 0)
                 .accessibilityIdentifier("rdpPicture")
             if live && !directTouch {
-                TrackpadView(engine: parts.trackpad, longPressRightClick: true)
+                TrackpadView(engine: parts.trackpad, longPressRightClick: true,
+                             ignoresIndirectPointer: nativeMouse.connected,
+                             onMouseHover: { nativeMouse.overDesktop = $0 },
+                             onPinch: { factor, anchor in
+                                 scrollMode = false
+                                 picture.beginManualViewport()
+                                 picture.viewport.magnify(by: factor, at: anchor, in: picture.bounds.size, scale: picture.screenScale)
+                                 picture.updateViewport()
+                             })
                     .accessibilityIdentifier("rdpFullScreenTrackpad")
+                    .accessibilityValue("Zoom \(Int(displayedZoom * 100)) percent")
             }
             if !live { panel }
         }
         .clipped()
-        .overlay(alignment: wideNow ? .top : .topTrailing) {
-            if live {
-                Menu {
-                    Toggle("Touch directly", isOn: $directTouch)
-                    Button((wideNow ? wideTyping : typing) ? "Hide Keyboard" : "Show Keyboard") {
-                        controls.releaseAll(); picture.gestures.cancel()
-                        if wideNow { wideTyping.toggle() } else { typing.toggle() }
-                    }
-                    Button("Fit Screen") { picture.resetViewport() }
-                    Picker("Resolution", selection: Binding(get: { current.rdpSize ?? .default },
-                        set: { value in store.update(entry.id) { $0.rdpSize = value } })) {
-                        ForEach(RDPScreen.Size.allCases) { Text($0.label).tag($0) }
-                    }
-                    if !resizeStatus.isEmpty { Text(resizeStatus) }
-                    Button("Touch Help") { help = true }
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .frame(width: 44, height: 44)
-                        .background(.regularMaterial, in: Circle())
-                }
-                .accessibilityLabel("Desktop controls")
-                .accessibilityIdentifier("rdpControls")
-                .padding(8)
-            }
-        }
     }
 
     private func scheduleResize() {
@@ -295,51 +309,69 @@ struct RemoteDesktopScreen: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
-    /// Keep the desktop above the actual iOS keyboard, including Turkish layouts.
-    private func systemKeyboardLayout(_ size: CGSize, up: Binding<Bool>, showBack: Bool) -> some View {
-        let visibleHeight = max(0, size.height - (SimulatorSwitches.keyboardInset ?? keyboardInset))
-        return VStack(spacing: 0) {
-            pictureArea()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            HStack(spacing: 12) {
-                if showBack {
-                    Button(action: goBack) { Image(systemName: "chevron.left") }
-                        .accessibilityLabel("Back")
-                }
-                Button {
-                    controls.releaseAll()
-                    up.wrappedValue.toggle()
-                } label: {
-                    Image(systemName: up.wrappedValue ? "keyboard.chevron.compact.down" : "keyboard")
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(up.wrappedValue ? "Hide Keyboard" : "Show Keyboard")
-                .accessibilityIdentifier("keyboardButton")
-                Button {
-                    directTouch.toggle()
-                } label: {
-                    Image(systemName: directTouch ? "hand.point.up.left" : "cursorarrow")
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(directTouch ? "Switch to Trackpad" : "Switch to Direct Touch")
-                .accessibilityIdentifier("pointerModeButton")
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(MacKeysBar.keys) { key in
-                            KeyCap(state: parts.keyboard, key: key).frame(width: 44, height: 44)
-                        }
+    /// The desktop occupies the complete screen. Floating controls reserve no layout space.
+    private func systemKeyboardLayout(_ size: CGSize, originY: CGFloat, up: Binding<Bool>) -> some View {
+        let inset = SimulatorSwitches.keyboardInset ?? keyboardInset
+        let height = inset > 0 ? max(0, min(size.height, (keyboardTop ?? (originY + size.height - inset)) - originY)) : size.height
+        let visible = CGSize(width: size.width, height: height)
+        return pictureArea()
+            .frame(width: visible.width, height: visible.height)
+            .overlay {
+                RDPFloatingControls(size: visible, keyboard: up, directTouch: $directTouch, scroll: $scrollMode,
+                                    clipboardReady: clipboardReady || SimulatorSwitches.rdpDemo,
+                                    paste: { sendClipboard($0, paste: true) }, fit: { picture.resetViewport() },
+                                    back: goBack, release: { controls.releaseAll() }, extra: {
+                    Toggle("Sync iPhone Copies Automatically", isOn: $autoClipboard)
+                    Picker("Resolution", selection: Binding(get: { current.rdpSize ?? .default },
+                        set: { value in store.update(entry.id) { $0.rdpSize = value } })) {
+                        ForEach(RDPScreen.Size.allCases) { Text($0.label).tag($0) }
                     }
+                    if !resizeStatus.isEmpty { Text(resizeStatus) }
+                    Button("Touch Help") { help = true }
+                }, extraKeys: AnyView(specialKeys))
+            }
+            .background {
+                MacTypingField(up: up, state: parts.keyboard, pinned: false, macKeysBar: false, keyboardType: .default)
+                    .frame(width: 1, height: 1)
+            }
+    }
+
+    private var specialKeys: some View {
+        VStack(spacing: 10) {
+            Text("PC Keys").font(.headline)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(44)), count: 5), spacing: 8) {
+                ForEach(MacKeysBar.keys + [MacKeyboardLayout.shiftKey, SpecialKeysLayout.forwardDelete,
+                         SpecialKeysLayout.home, SpecialKeysLayout.end, SpecialKeysLayout.pageUp, SpecialKeysLayout.pageDown]
+                        + MacKeyboardLayout.functionKeys) { key in
+                    KeyCap(state: parts.keyboard, key: key).frame(width: 44, height: 44)
                 }
             }
-            .padding(.horizontal, 8)
-            .frame(height: min(48, visibleHeight))
-            .background(KeyLook.panel)
+            CtrlAltDelKey { parts.keyboard.engine.sendCtrlAltDel($0) }.frame(width: 96, height: 44)
         }
-        .frame(width: size.width, height: visibleHeight, alignment: .top)
-        .background {
-            MacTypingField(up: up, state: parts.keyboard, pinned: phase == .password && !live && !showBack,
-                           macKeysBar: false, keyboardType: .default)
-                .frame(width: 1, height: 1)
+    }
+
+    private func syncPhoneClipboard() {
+        guard live, clipboardReady, AppAccess.isOpen,
+              let text = phoneClipboard.changedText(automatic: autoClipboard) else { return }
+        sendClipboard(text, paste: false)
+    }
+
+    private func sendClipboard(_ text: String, paste: Bool) {
+        clipboardToken &+= 1
+        let token = clipboardToken
+        if paste { pendingPaste = token }
+        guard live, session?.offerClipboard(text, token: token) == true else {
+            pendingPaste = nil
+            if paste { clipboardNotice = "Text clipboard is unavailable or the text exceeds 2 MB." }
+            return
+        }
+        if paste {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                if pendingPaste == token {
+                    pendingPaste = nil
+                    clipboardNotice = "The PC did not acknowledge the clipboard. Check that clipboard redirection is allowed on Windows."
+                }
+            }
         }
     }
 
@@ -495,6 +527,8 @@ struct RemoteDesktopScreen: View {
             case .connecting: phase = .connecting
             case .live:
                 phase = .live
+                typing = false; wideTyping = false
+                picture.resetViewport()
                 scheduleResize()
                 notice = nil
                 controls.input.output = s
@@ -515,6 +549,20 @@ struct RemoteDesktopScreen: View {
                     phase = .ended(why)
                 }
             }
+        }
+        s.onClipboardAvailable = { [weak s] ready in
+            guard let s, session === s else { return }
+            clipboardReady = ready
+            if ready { syncPhoneClipboard() }
+        }
+        s.onClipboardText = { [weak s] text in
+            guard let s, session === s, live, AppAccess.isOpen else { return }
+            phoneClipboard.receive(text)
+        }
+        s.onClipboardAcknowledged = { [weak s] token in
+            guard let s, session === s, live, pendingPaste == token, AppAccess.isOpen else { return }
+            pendingPaste = nil
+            parts.keyboard.engine.sendShortcut(.paste)
         }
         s.onFrame = { [weak s, picture] pb in
             guard let s, session === s else { return }
@@ -632,6 +680,11 @@ final class TrustAnswer: @unchecked Sendable {
 /// black edges (Whole Screen), or zoomed with the pointer kept in the middle (Follow Pointer). Our pointer arrow is
 /// drawn over it at the position sent (Windows sends its pointer's shape apart from the picture).
 final class RDPPictureView: UIView {
+    var onZoomChanged: ((CGFloat) -> Void)?
+    var onMouseHover: ((Bool) -> Void)?
+    @objc private func mouseHovered(_ gesture: UIHoverGestureRecognizer) {
+        onMouseHover?(gesture.state == .began || gesture.state == .changed)
+    }
     private(set) var lastFrame: CVPixelBuffer?
     private let video = VideoView()
     private let arrow = UIImageView()
@@ -664,6 +717,7 @@ final class RDPPictureView: UIView {
     func updateViewport() {
         viewport.constrain(in: bounds.size, scale: screenScale)
         setNeedsLayout(); layoutIfNeeded()
+        onZoomChanged?(viewport.zoom)
     }
 
     func resetViewport() {
@@ -683,6 +737,7 @@ final class RDPPictureView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
+        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(mouseHovered(_:))))
         clipsToBounds = true
         video.display.videoGravity = .resize
         addSubview(video)
@@ -708,6 +763,8 @@ final class RDPPictureView: UIView {
         if lastBounds != bounds.size {
             gestures.cancel()
             lastBounds = bounds.size
+            viewport.zoom = 1; viewport.pan = .zero; follow = false
+            DispatchQueue.main.async { [weak self] in self?.onZoomChanged?(1) }
             DispatchQueue.main.async { [weak self] in self?.onBoundsChange?() }
         }
         viewport.constrain(in: bounds.size, scale: screenScale)

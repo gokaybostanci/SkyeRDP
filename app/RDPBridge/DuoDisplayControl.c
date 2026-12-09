@@ -15,6 +15,7 @@ typedef struct {
     UINT64 readyAfter;
     BOOL ready;
     BOOL mutexReady;
+    DuoClipboard* clipboard;
 } DuoContext;
 
 static UINT caps(DispClientContext* display, UINT32 monitors, UINT32 a, UINT32 b) {
@@ -29,6 +30,10 @@ static UINT caps(DispClientContext* display, UINT32 monitors, UINT32 a, UINT32 b
 }
 
 static void connected(void* context, const ChannelConnectedEventArgs* e) {
+    if (strcmp(e->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
+        duo_clipboard_connect(((DuoContext*)context)->clipboard, e->pInterface);
+        return;
+    }
     if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) != 0 || !e->pInterface) return;
     DuoContext* c = context;
     pthread_mutex_lock(&c->mutex);
@@ -39,6 +44,10 @@ static void connected(void* context, const ChannelConnectedEventArgs* e) {
 }
 
 static void disconnected(void* context, const ChannelDisconnectedEventArgs* e) {
+    if (strcmp(e->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
+        duo_clipboard_disconnect(((DuoContext*)context)->clipboard);
+        return;
+    }
     if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) != 0) return;
     DuoContext* c = context;
     pthread_mutex_lock(&c->mutex);
@@ -51,7 +60,8 @@ static BOOL context_new(freerdp* instance, rdpContext* context) {
     (void)instance;
     DuoContext* c = (DuoContext*)context;
     c->mutexReady = pthread_mutex_init(&c->mutex, NULL) == 0;
-    return c->mutexReady;
+    c->clipboard = duo_clipboard_new();
+    return c->mutexReady && c->clipboard != NULL;
 }
 
 static void context_free(freerdp* instance, rdpContext* context) {
@@ -61,6 +71,11 @@ static void context_free(freerdp* instance, rdpContext* context) {
         PubSub_UnsubscribeChannelDisconnected(context->pubSub, disconnected);
     }
     if (((DuoContext*)context)->mutexReady) pthread_mutex_destroy(&((DuoContext*)context)->mutex);
+    duo_clipboard_free(((DuoContext*)context)->clipboard);
+}
+
+DuoClipboard* duo_context_clipboard(rdpContext* context) {
+    return context ? ((DuoContext*)context)->clipboard : NULL;
 }
 
 static pthread_once_t providerOnce = PTHREAD_ONCE_INIT;

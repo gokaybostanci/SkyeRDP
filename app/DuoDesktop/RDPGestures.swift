@@ -30,7 +30,10 @@ final class RDPGestures: NSObject, UIGestureRecognizerDelegate {
         pan.maximumNumberOfTouches = 2
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
         recognizers = [tap, hold, scroll, pan, pinch]
-        for r in recognizers { r.delegate = self; picture.addGestureRecognizer(r) }
+        for r in recognizers {
+            r.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            r.delegate = self; picture.addGestureRecognizer(r)
+        }
         picture.isMultipleTouchEnabled = true
     }
 
@@ -108,16 +111,9 @@ final class RDPGestures: NSObject, UIGestureRecognizerDelegate {
     @objc private func pinched(_ r: UIPinchGestureRecognizer) {
         guard let p = picture else { return }
         if r.state == .began { p.beginManualViewport(); lastZoom = r.scale }
-        let old = p.displayedFrame
         let anchor = r.location(in: p)
-        p.viewport.zoom = min(4, max(1, p.viewport.zoom * r.scale / max(0.01, lastZoom)))
+        p.viewport.magnify(by: r.scale / max(0.01, lastZoom), at: anchor, in: p.bounds.size, scale: p.screenScale)
         lastZoom = r.scale
-        // Keep the desktop pixel under the fingers fixed while zooming.
-        let new = p.viewport.frame(in: p.bounds.size, scale: p.screenScale)
-        if old.width > 0, old.height > 0 {
-            p.viewport.pan.x += anchor.x - (new.minX + (anchor.x - old.minX) / old.width * new.width)
-            p.viewport.pan.y += anchor.y - (new.minY + (anchor.y - old.minY) / old.height * new.height)
-        }
         p.updateViewport()
     }
 }

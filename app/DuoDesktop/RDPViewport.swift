@@ -22,6 +22,18 @@ struct RDPViewport {
         pan = PictureFit.zoomed(canvasWidth: Int(canvas.width), canvasHeight: Int(canvas.height),
                                in: bounds, screenScale: scale, zoom: zoom, pan: pan).pan
     }
+
+    mutating func magnify(by factor: CGFloat, at anchor: CGPoint, in bounds: CGSize, scale: CGFloat) {
+        guard factor.isFinite, factor > 0 else { return }
+        let old = frame(in: bounds, scale: scale)
+        zoom = min(4, max(1, zoom * factor))
+        let next = frame(in: bounds, scale: scale)
+        if old.width > 0, old.height > 0 {
+            pan.x += anchor.x - (next.minX + (anchor.x - old.minX) / old.width * next.width)
+            pan.y += anchor.y - (next.minY + (anchor.y - old.minY) / old.height * next.height)
+        }
+        constrain(in: bounds, scale: scale)
+    }
 }
 
 enum RDPAutoResolution {

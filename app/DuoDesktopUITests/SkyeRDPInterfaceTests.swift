@@ -8,7 +8,7 @@ final class SkyeRDPInterfaceTests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         app.launchArguments = ["--no-app-lock", "--force-open-layout", "--rdp-demo",
                                "--open-computer", "Skysoft Workstation", "--open-way", "screenSharing",
-                               "-rdp.directTouch", "NO"]
+                               "-rdp.directTouch", "NO", "-rdp.panel.right", "NO"]
         app.launch()
         let keyboard = app.buttons["keyboardButton"]
         XCTAssertTrue(keyboard.waitForExistence(timeout: 15))
@@ -19,16 +19,30 @@ final class SkyeRDPInterfaceTests: XCTestCase {
         expectation(for: hidden, evaluatedWith: keyboard)
         waitForExpectations(timeout: 5)
         let expanded = pad.frame
-        XCTAssertGreaterThan(expanded.width, app.frame.width * 0.8)
+        XCTAssertGreaterThan(expanded.width, app.frame.width * 0.95)
+        XCTAssertGreaterThan(expanded.height, app.frame.height * 0.95)
+        pad.pinch(withScale: 2, velocity: 1)
+        let zoomed = NSPredicate { _, _ in (pad.value as? String ?? "") != "Zoom 100 percent" }
+        expectation(for: zoomed, evaluatedWith: pad)
+        waitForExpectations(timeout: 5)
+        attach(app, name: "RDP-pinch-zoom-full-screen")
+        let handle = app.descendants(matching: .any)["rdpPanelHandle"].firstMatch
+        let target = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        handle.press(forDuration: 0.1, thenDragTo: target)
+        let rightSide = NSPredicate { _, _ in handle.frame.midX > app.frame.midX }
+        expectation(for: rightSide, evaluatedWith: handle)
+        waitForExpectations(timeout: 5)
         keyboard.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
         let resized = NSPredicate { _, _ in pad.frame.height < expanded.height - 50 }
         expectation(for: resized, evaluatedWith: pad)
         waitForExpectations(timeout: 8)
         XCTAssertLessThanOrEqual(pad.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+        XCTAssertEqual(pad.value as? String, "Zoom 100 percent")
         attach(app, name: "RDP-keyboard-and-full-trackpad")
         keyboard.tap()
-        app.buttons["Back"].firstMatch.tap()
+        app.buttons["rdpControls"].tap()
+        app.buttons["Disconnect"].tap()
         let edit = app.buttons["Edit Skysoft Workstation"]
         XCTAssertTrue(edit.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Last session"].firstMatch.exists)

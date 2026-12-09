@@ -6,6 +6,27 @@ import UIKit
 /// hold, then move, drags. No drawn buttons: the whole pad clicks.
 final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
     var engine: TrackpadEngine?
+    var ignoresIndirectPointer = false
+    var onMouseHover: ((Bool) -> Void)?
+    @objc private func mouseHovered(_ gesture: UIHoverGestureRecognizer) {
+        onMouseHover?(gesture.state == .began || gesture.state == .changed)
+    }
+    var onPinch: ((CGFloat, CGPoint) -> Void)? {
+        didSet { pinch.isEnabled = onPinch != nil }
+    }
+    private lazy var pinch: UIPinchGestureRecognizer = {
+        let gesture = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+        gesture.isEnabled = false
+        gesture.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        return gesture
+    }()
+    @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
+        if gesture.state == .began { engine?.releaseAll(); cancelGlideAndTouches() }
+        if gesture.state == .began || gesture.state == .changed {
+            onPinch?(gesture.scale, gesture.location(in: self))
+            gesture.scale = 1
+        }
+    }
     var longPressRightClick = false {
         didSet { rightPress.isEnabled = longPressRightClick }
     }
@@ -50,6 +71,8 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         // The surface is drawn by SwiftUI as Liquid Glass (`TrackpadView.surface`); this view only takes touches.
         backgroundColor = .clear
         addGestureRecognizer(rightPress)
+        addGestureRecognizer(pinch)
+        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(mouseHovered(_:))))
         isAccessibilityElement = true
         accessibilityLabel = "Trackpad"
         accessibilityHint = "Move one finger to move the pointer. Tap to click."
@@ -70,6 +93,8 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
     }
 
     override func touchesBegan(_ new: Set<UITouch>, with event: UIEvent?) {
+        let new = ignoresIndirectPointer ? new.filter { $0.type != .indirectPointer } : new
+        guard !new.isEmpty else { return }
         stopGlide()
         let now = event?.timestamp ?? CACurrentMediaTime()
         if touches.isEmpty {
@@ -91,6 +116,7 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
     }
 
     override func touchesMoved(_ moved: Set<UITouch>, with event: UIEvent?) {
+        guard !touches.isEmpty else { return }
         guard let engine else { return }
         let now = event?.timestamp ?? CACurrentMediaTime()
         let c = centroid(touches)
@@ -127,6 +153,7 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func finish(_ ended: Set<UITouch>, event: UIEvent?, cancelled: Bool) {
+        guard !touches.isDisjoint(with: ended) else { return }
         touches.subtract(ended)
         lastCentroid = centroid(touches)
         guard touches.isEmpty, let engine else { return }
@@ -183,6 +210,9 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
 struct TrackpadView: UIViewRepresentable {
     let engine: TrackpadEngine
     var longPressRightClick = false
+    var ignoresIndirectPointer = false
+    var onMouseHover: ((Bool) -> Void)? = nil
+    var onPinch: ((CGFloat, CGPoint) -> Void)? = nil
 
     /// The trackpad's surface: one large flat key, the keys' fill and corner, like the system keyboard's space bar.
     static let cornerRadius: CGFloat = KeyLook.cornerRadius
@@ -191,12 +221,18 @@ struct TrackpadView: UIViewRepresentable {
         let v = TrackpadUIView()
         v.attach(engine)
         v.longPressRightClick = longPressRightClick
+        v.ignoresIndirectPointer = ignoresIndirectPointer
+        v.onPinch = onPinch
+        v.onMouseHover = onMouseHover
         return v
     }
 
     func updateUIView(_ v: TrackpadUIView, context: Context) {
         v.engine = engine
         v.longPressRightClick = longPressRightClick
+        v.ignoresIndirectPointer = ignoresIndirectPointer
+        v.onPinch = onPinch
+        v.onMouseHover = onMouseHover
     }
 }
 

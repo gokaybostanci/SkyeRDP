@@ -44,7 +44,7 @@ options = dict(method='app-store-connect', destination='export', teamID=team, si
                manageAppVersionAndBuildNumber=False, uploadSymbols=True)
 (root / 'ExportOptions.plist').write_bytes(plistlib.dumps(options))
 spec = {'include': [{'path': 'project.yml'}], 'settings': {'base': {
-    'CURRENT_PROJECT_VERSION': os.environ['RELEASE_BUILD_NUMBER'], 'MARKETING_VERSION': '0.1.0'}},
+    'CURRENT_PROJECT_VERSION': os.environ['RELEASE_BUILD_NUMBER'], 'MARKETING_VERSION': '1.0'}},
     'targets': {'DuoDesktop': {'settings': {'base': {
         'DEVELOPMENT_TEAM': team, 'CODE_SIGN_STYLE': 'Manual',
         'CODE_SIGN_IDENTITY': signing_identity, 'PROVISIONING_PROFILE_SPECIFIER': p['UUID']}}}}}

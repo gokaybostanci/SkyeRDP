@@ -22,7 +22,13 @@ targets:
         # The library is built for arm64 only (iPhone, and the simulator on Apple silicon); no Intel simulator.
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
   DuoDesktopTests:
+    sources:
+      - path: RDPBridgeTests
+    dependencies:
+      - framework: ../vendor/freerdp-build/FreeRDP.xcframework
+        embed: false
     settings:
       base:
+        SWIFT_OBJC_BRIDGING_HEADER: RDPBridgeTests/DuoClipboardTests.h
         DUO_RDP_FLAG: DUO_RDP
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64

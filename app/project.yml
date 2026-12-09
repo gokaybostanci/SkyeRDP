@@ -26,7 +26,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1"
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: 63
     # The two build switches. Both empty here: the plain Glass Act version, with no SwiftTerm, SwiftNIO or WebRTC
     # linked. project-terminal.yml (xcodegen with DUO_TERMINAL=YES) sets DUO_TERMINAL_FLAG and adds the terminal
@@ -76,7 +76,7 @@ targets:
         PRODUCT_NAME: DuoDesktop
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(DUO_TERMINAL_FLAG) $(DUO_JETKVM_FLAG) $(DUO_RDP_FLAG) $(DUO_SYNC_FLAG) $(DUO_VNC_FLAG)
         PRODUCT_BUNDLE_IDENTIFIER: $(DUO_BUNDLE_ID)
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_APPICON_NAME: SkyeRDPAppIcon
         # The app's one accent colour, #FAA634. Every tint, selected toggle, switch, cursor and Color.accentColor
         # follows it.
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

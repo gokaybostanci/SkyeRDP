@@ -58,6 +58,39 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
     private var resizeRequestedAt: TimeInterval = 0
     private var resizeWaitReported = false
     var onResizeStatus: (String) -> Void = { _ in }
+    var onClipboardText: (String) -> Void = { _ in }
+    var onClipboardAcknowledged: (UInt64) -> Void = { _ in }
+    var onClipboardAvailable: (Bool) -> Void = { _ in }
+    private var clipboardWasAvailable = false
+
+    func offerClipboard(_ text: String, token: UInt64) -> Bool {
+        guard let data = RDPClipboardText.encode(text) else { return false }
+        return lock.withLock {
+            guard live, !stopping, let context = instance?.pointee.context else { return false }
+            return data.withUnsafeBytes { bytes in
+                duo_clipboard_offer(duo_context_clipboard(context), bytes.bindMemory(to: UInt8.self).baseAddress,
+                                    UInt32(data.count), token) == 1
+            }
+        }
+    }
+
+    private func pollClipboard(_ context: UnsafeMutablePointer<rdpContext>) {
+        let clipboard = duo_context_clipboard(context)
+        duo_clipboard_pump(clipboard)
+        let available = duo_clipboard_available(clipboard) != 0
+        if available != clipboardWasAvailable {
+            clipboardWasAvailable = available
+            DispatchQueue.main.async { self.onClipboardAvailable(available) }
+        }
+        var length: UInt32 = 0
+        if let bytes = duo_clipboard_take_remote(clipboard, &length) {
+            let text = RDPClipboardText.decode(Data(bytes: bytes, count: Int(length)))
+            duo_clipboard_release(bytes)
+            if let text { DispatchQueue.main.async { self.onClipboardText(text) } }
+        }
+        let token = duo_clipboard_take_ack(clipboard)
+        if token != 0 { DispatchQueue.main.async { self.onClipboardAcknowledged(token) } }
+    }
 
     func requestDesktopSize(_ size: CGSize?) {
         lock.withLock {
@@ -160,9 +193,9 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_RemoteFxCodec, true)
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_FastPathOutput, true)
         ok = ok && freerdp_settings_set_uint32(settings, FreeRDP_KeyboardLayout, 0x409)
-        // No sound, printers, drives or clipboard in this milestone.
+        // Text clipboard only; no drive or file redirection.
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_AudioPlayback, false)
-        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, false)
+        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, true)
         return ok
     }
 
@@ -238,6 +271,7 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
             _ = WaitForMultipleObjects(n, &handles, false, 100)
             if !freerdp_check_event_handles(ctx) { break }
             sendPendingResize(ctx)
+            pollClipboard(ctx)
             if repaintNeeded { painted(ctx) }
         }
         let leftOnPurpose = lock.withLock { () -> Bool in live = false; return stopping }

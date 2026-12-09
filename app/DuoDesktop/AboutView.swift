@@ -78,6 +78,8 @@ struct AboutList: View {
             List {
                 Section {
                     LabeledContent("SkyeRDP", value: "by Skysoft")
+                    Link("Support / Destek", destination: URL(string: "https://www.skysoft.com.tr/")!)
+                    Link("Privacy / Gizlilik", destination: URL(string: "https://gokaybostanci.github.io/SkyeRDP/privacy.html")!)
                     LabeledContent("Version", value: AboutView.version)
                     LabeledContent("Glass Act") {
                         Text(String(AboutView.glassActCommit.prefix(12))).font(.body.monospaced())
