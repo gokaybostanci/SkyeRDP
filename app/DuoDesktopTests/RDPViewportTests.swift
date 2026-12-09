@@ -65,6 +65,22 @@ final class RDPViewportTests: XCTestCase {
 #if DUO_RDP
 @MainActor
 final class RDPDirectControlTests: XCTestCase {
+    func testKeyboardSizedViewportFitsDesktopAndKeepsClickMapping() throws {
+        let picture = RDPPictureView()
+        picture.frame = CGRect(x: 0, y: 0, width: 900, height: 650)
+        picture.layoutIfNeeded()
+        let originalHeight = picture.displayedFrame.height
+        picture.frame.size.height = 250
+        picture.resetViewport()
+        let displayed = picture.displayedFrame
+        XCTAssertLessThan(displayed.height, originalHeight)
+        XCTAssertGreaterThanOrEqual(displayed.minY, 0)
+        XCTAssertLessThanOrEqual(displayed.maxY, 250)
+        let point = try XCTUnwrap(picture.remotePoint(CGPoint(x: displayed.midX, y: displayed.midY)))
+        XCTAssertEqual(point.0, 960)
+        XCTAssertEqual(point.1, 540)
+    }
+
     private final class Recorder: RDPOutput {
         var events: [RDPEvent] = []
         func send(_ event: RDPEvent) { events.append(event) }

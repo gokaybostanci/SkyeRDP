@@ -163,6 +163,9 @@ struct MacTypingField: UIViewRepresentable {
     /// Sideways with our own keyboard: the responder holds only the clear click view (`MacTypingView.clickOnly`).
     var clickOnly = false
 
+    /// RDP accepts Unicode and can use every installed iOS keyboard layout.
+    var keyboardType: UIKeyboardType = .asciiCapable
+
     final class Coordinator: NSObject {
         var up: Binding<Bool>
         var pinned = false
@@ -182,6 +185,7 @@ struct MacTypingField: UIViewRepresentable {
         v.engine = state.engine
         v.showsMacKeysBar = macKeysBar
         v.clickOnly = clickOnly
+        v.keyboardType = keyboardType
         v.state = state
         v.isAccessibilityElement = false
         context.coordinator.view = v
@@ -198,6 +202,10 @@ struct MacTypingField: UIViewRepresentable {
         context.coordinator.pinned = pinned
         v.showsMacKeysBar = macKeysBar
         v.clickOnly = clickOnly
+        if v.keyboardType != keyboardType {
+            v.keyboardType = keyboardType
+            if v.isFirstResponder { v.reloadInputViews() }
+        }
         let want = up || pinned
         DispatchQueue.main.async {
             if want, !v.isFirstResponder { v.becomeFirstResponder() }

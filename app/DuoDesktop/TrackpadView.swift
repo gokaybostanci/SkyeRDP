@@ -4,8 +4,29 @@ import UIKit
 /// The trackpad panel: raw touches turned into `TrackpadEngine` calls. One finger moves; a tap clicks; two
 /// fingers tapping right-click; two fingers moving scroll (with a short glide after lift); a tap then touch and
 /// hold, then move, drags. No drawn buttons: the whole pad clicks.
-final class TrackpadUIView: UIView {
+final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
     var engine: TrackpadEngine?
+    var longPressRightClick = false {
+        didSet { rightPress.isEnabled = longPressRightClick }
+    }
+    private lazy var rightPress: UILongPressGestureRecognizer = {
+        let gesture = UILongPressGestureRecognizer(target: self, action: #selector(rightPressed(_:)))
+        gesture.minimumPressDuration = 0.55
+        gesture.allowableMovement = 8
+        gesture.delegate = self
+        gesture.isEnabled = false
+        return gesture
+    }()
+
+    @objc private func rightPressed(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began else { return }
+        engine?.tap(button: 1, at: gesture.location(in: self), time: CACurrentMediaTime())
+        KeyFeedback.tap()
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        !pendingDrag && engine?.dragging != true && engine?.scrollHeld != true
+    }
     private static let tapMaxDuration: TimeInterval = 0.3
     private static let tapMaxTravel: CGFloat = 8
 
@@ -27,6 +48,7 @@ final class TrackpadUIView: UIView {
         isMultipleTouchEnabled = true
         // The surface is drawn by SwiftUI as Liquid Glass (`TrackpadView.surface`); this view only takes touches.
         backgroundColor = .clear
+        addGestureRecognizer(rightPress)
         isAccessibilityElement = true
         accessibilityLabel = "Trackpad"
         accessibilityHint = "Move one finger to move the pointer. Tap to click."
@@ -159,6 +181,7 @@ final class TrackpadUIView: UIView {
 
 struct TrackpadView: UIViewRepresentable {
     let engine: TrackpadEngine
+    var longPressRightClick = false
 
     /// The trackpad's surface: one large flat key, the keys' fill and corner, like the system keyboard's space bar.
     static let cornerRadius: CGFloat = KeyLook.cornerRadius
@@ -166,10 +189,14 @@ struct TrackpadView: UIViewRepresentable {
     func makeUIView(context: Context) -> TrackpadUIView {
         let v = TrackpadUIView()
         v.attach(engine)
+        v.longPressRightClick = longPressRightClick
         return v
     }
 
-    func updateUIView(_ v: TrackpadUIView, context: Context) { v.engine = engine }
+    func updateUIView(_ v: TrackpadUIView, context: Context) {
+        v.engine = engine
+        v.longPressRightClick = longPressRightClick
+    }
 }
 
 extension TrackpadUIView {

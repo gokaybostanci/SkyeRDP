@@ -61,6 +61,32 @@ final class RemoteDesktopKeyboardTests: XCTestCase {
         XCTAssertTrue(rec.events.contains(.key(flags: RDPFlags.keyExtended, code: 0x4B)), "← as E0 4B: \(rec.events)")
     }
 
+    func testTurkishSystemKeyboardTextReachesPCWithoutSubstitution() {
+        let (_, parts, rec) = wired()
+        let field = MacTypingView(frame: .zero)
+        field.state = parts.keyboard
+        let text = "Türkçe ığüşöç İĞÜŞÖÇ"
+        field.engine = parts.keyboard.engine
+        field.insertText(text)
+        let expected: [RDPEvent] = text.utf16.flatMap {
+            [.unicode(flags: 0, code: $0), .unicode(flags: RDPFlags.keyRelease, code: $0)]
+        }
+        XCTAssertEqual(rec.events, expected)
+    }
+
+    func testTurkishSystemKeyboardTextAndDeleteAtPasswordPrompt() {
+        let (input, parts, rec) = wired()
+        var password = ""
+        input.prompt = { _ = $0.apply(to: &password) }
+        let field = MacTypingView(frame: .zero)
+        field.state = parts.keyboard
+        field.engine = parts.keyboard.engine
+        field.insertText("ığüşöç İĞÜŞÖÇx")
+        field.deleteBackward()
+        XCTAssertEqual(password, "ığüşöç İĞÜŞÖÇ")
+        XCTAssertTrue(rec.events.isEmpty)
+    }
+
     #if DUO_RDP
     /// Claim (the layout): at the open Duo's upright size (669 x 951 pt, the iPhone Duo simulator's open screen, as
     /// `KeySizeTests.safeUpright` measures it), a PC's screen at the password prompt holds the Duo's keyboard up as
@@ -124,16 +150,10 @@ final class RemoteDesktopKeyboardTests: XCTestCase {
         mac.state = SessionParts(sink: RDPInput()).keyboard
         XCTAssertEqual(mac.inputView == nil, field.inputView == nil)
         XCTAssertEqual(mac.inputAccessoryView?.frame.height, field.inputAccessoryView?.frame.height)
-        XCTAssertEqual(mac.keyboardType, field.keyboardType)
+        XCTAssertEqual(field.keyboardType, .default, "RDP must allow Turkish and other installed Unicode keyboards")
         XCTAssertEqual(mac.autocorrectionType, field.autocorrectionType)
 
-        // With that keyboard up, the layout code both screens call gives the band its normal 150 pt; build 81's prompt
-        // laid out with no keyboard (0) and stretched it.
-        let safe = CGSize(width: 669, height: 951 - 82 - 34)
-        XCTAssertEqual(SessionLayout.Upright(size: safe, keyboardInset: 293, side: .standard, shape: .sixteenNine)
-            .band.height, 150)
-        XCTAssertGreaterThan(SessionLayout.Upright(size: safe, keyboardInset: 0, side: .standard, shape: .sixteenNine)
-            .band.height, 300)
+
     }
     #endif
 }

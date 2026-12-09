@@ -84,7 +84,7 @@ struct RemoteDesktopScreen: View {
     @State private var typing = true
     @State private var wideTyping = false
     @State private var wideNow = false
-    @AppStorage("rdp.directTouch") private var directTouch = true
+    @AppStorage("rdp.directTouch") private var directTouch = false
     @State private var resizeWork: DispatchWorkItem?
     @State private var resizeStatus = ""
     @State private var help = false
@@ -107,13 +107,9 @@ struct RemoteDesktopScreen: View {
 
     var body: some View {
         NavigationStack {
-            SessionGeometry { proxy, wide in
-                Group {
-                    if !typing && live && !wide { expandedLayout(proxy.size) }
-                    else if wide { wideLayout(proxy.size) }
-                    else if normalPhone { phoneLayout(proxy.size) }
-                    else { duoLayout(proxy.size) }
-                }
+            GeometryReader { proxy in
+                let wide = SessionLayout.isHorizontal(proxy.size)
+                systemKeyboardLayout(proxy.size, up: wide ? $wideTyping : $typing, showBack: wide)
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
                 .onChange(of: wide, initial: true) { _, now in
                     if wideNow != now { wideNow = now }
@@ -125,6 +121,9 @@ struct RemoteDesktopScreen: View {
                 }
             }
             .background { KeyboardGuideReader { keyboardInset = $0 }.ignoresSafeArea() }
+            .onChange(of: keyboardInset) { old, new in
+                if new > old { picture.resetViewport() }
+            }
             .ignoresSafeArea(.keyboard)
             .background(wideNow ? Color.black : RDPTopBar.behind.colour)
             .statusBarHidden(wideNow)
@@ -162,7 +161,7 @@ struct RemoteDesktopScreen: View {
         .alert("Desktop controls", isPresented: $help) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Touch mode: tap to click; hold for right-click; hold then move to drag. Slide one finger to scroll Windows. Pinch to zoom and move two fingers to pan the picture. Use Fit Screen to reset. Trackpad mode keeps the separate pad for precise control.")
+            Text("Touch mode: tap to click; hold for right-click; hold then move to drag. Slide one finger to scroll Windows. Pinch to zoom and move two fingers to pan the picture. Use Fit Screen to reset. Trackpad mode uses the entire desktop: move one finger to move the pointer, tap to click, hold still or tap with two fingers to right-click, and slide two fingers to scroll.")
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             picture.gestures.enabled = false
@@ -233,6 +232,10 @@ struct RemoteDesktopScreen: View {
             RDPPicture(view: picture)
                 .opacity(live ? 1 : 0)
                 .accessibilityIdentifier("rdpPicture")
+            if live && !directTouch {
+                TrackpadView(engine: parts.trackpad, longPressRightClick: true)
+                    .accessibilityIdentifier("rdpFullScreenTrackpad")
+            }
             if !live { panel }
         }
         .clipped()
@@ -263,23 +266,6 @@ struct RemoteDesktopScreen: View {
         }
     }
 
-    private func expandedLayout(_ size: CGSize) -> some View {
-        VStack(spacing: 8) {
-            pictureArea().frame(maxWidth: .infinity, maxHeight: .infinity)
-            if !directTouch {
-                TrackpadView(engine: parts.trackpad)
-                    .frame(height: min(160, size.height * 0.25))
-                    .background(KeyLook.keyFill, in: RoundedRectangle(cornerRadius: 12))
-                    .padding(.horizontal, 12)
-            }
-        }
-            .frame(width: size.width, height: size.height)
-            .background {
-                MacTypingField(up: $typing, state: parts.keyboard, pinned: false, macKeysBar: false)
-                    .frame(width: 1, height: 1)
-            }
-    }
-
     private func scheduleResize() {
         resizeWork?.cancel()
         session?.requestDesktopSize(nil)
@@ -306,96 +292,52 @@ struct RemoteDesktopScreen: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
-    private func wideLayout(_ size: CGSize) -> some View {
-        let insets = normalPhone ? PhoneKind.sidewaysInsets() : (leading: 0, trailing: 0)
-        let layout = HorizontalLayout(size: size, side: trackpadSide, leadingInset: insets.leading,
-                                      trailingInset: insets.trailing, normalPhone: normalPhone, typing: wideTyping)
-        return pictureArea()
-            .frame(width: size.width, height: size.height)
-            .overlay(alignment: .topLeading) {
-                if live {
-                    HorizontalControls(model: nil, parts: parts, keyboard: controls.keyboard, layout: layout,
-                                       typing: $wideTyping, back: goBack)
-                }
-            }
-            .background {
-                MacTypingField(up: Binding(get: { wideTyping }, set: { _ in }), state: parts.keyboard,
-                               pinned: false, macKeysBar: false, clickOnly: true)
-                    .frame(width: 1, height: 1)
-            }
-    }
-
-    private func phoneLayout(_ size: CGSize) -> some View {
-        let phone = NormalPhoneLayout(size: size, keyboardInset: NormalPhoneLayout.ownKeyboardHeight(width: size.width),
-                                      keyboardGap: 0)
+    /// Keep the desktop above the actual iOS keyboard, including Turkish layouts.
+    private func systemKeyboardLayout(_ size: CGSize, up: Binding<Bool>, showBack: Bool) -> some View {
+        let visibleHeight = max(0, size.height - (SimulatorSwitches.keyboardInset ?? keyboardInset))
         return VStack(spacing: 0) {
             pictureArea()
-                .frame(width: phone.picture.width, height: phone.picture.height)
-                .background {
-                    // At every phase, as for a Mac: our own keyboard types at the prompt too (`keyboardOn`).
-                    MacTypingField(up: $typing, state: parts.keyboard, pinned: phase == .password, macKeysBar: false,
-                                   clickOnly: true)
-                        .frame(width: 1, height: 1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 12) {
+                if showBack {
+                    Button(action: goBack) { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("Back")
                 }
-            NormalPhoneBand(state: parts.keyboard, pad: parts.trackpad, layout: phone, trackpadDimmed: false,
-                            more: $more)
-                .allowsHitTesting(live)
-                .opacity(live ? 1 : 0.5)
-                .padding(.top, NormalPhoneLayout.pad)
-                .frame(width: size.width, alignment: .top)
-                .background(alignment: .top) {
-                    Rectangle().fill(KeyLook.panel).frame(height: size.height).ignoresSafeArea(edges: .bottom)
+                Button {
+                    controls.releaseAll()
+                    up.wrappedValue.toggle()
+                } label: {
+                    Image(systemName: up.wrappedValue ? "keyboard.chevron.compact.down" : "keyboard")
+                        .frame(width: 44, height: 44)
                 }
-                .zIndex(1)
-            Spacer(minLength: 0)
-        }
-        .overlay(alignment: .bottom) {
-            TouchKeyboardView(model: controls.keyboard, width: size.width, sizes: .portrait)
-                .frame(width: size.width, height: phone.keyboardInset, alignment: .top)
-                .allowsHitTesting(keyboardOn)
-                .opacity(keyboardOn ? 1 : 0.5)
-                .accessibilityIdentifier("phoneKeyboard")
-        }
-    }
-
-    private func duoLayout(_ size: CGSize) -> some View {
-        let upright = SessionLayout.Upright(size: size, keyboardInset: SimulatorSwitches.keyboardInset ?? keyboardInset,
-                                            side: trackpadSide, shape: .sixteenNine)
-        return VStack(spacing: 0) {
-            pictureArea()
-                .frame(width: upright.picture.width, height: upright.picture.height)
-                .background {
-                    // Upright on the Duo the system keyboard stays up for the whole session, as for a Mac, from
-                    // the sign-in prompt on: at the prompt it types into the Password field (`RDPInput.prompt`).
-                    // Build 81 raised it only once live, so the prompt had no keyboard and the band stretched down.
-                    MacTypingField(up: $typing, state: parts.keyboard, pinned: phase == .password, macKeysBar: false)
-                        .frame(width: 1, height: 1)
+                .accessibilityLabel(up.wrappedValue ? "Hide Keyboard" : "Show Keyboard")
+                .accessibilityIdentifier("keyboardButton")
+                Button {
+                    directTouch.toggle()
+                } label: {
+                    Image(systemName: directTouch ? "hand.point.up.left" : "cursorarrow")
+                        .frame(width: 44, height: 44)
                 }
-            HStack(alignment: .bottom, spacing: SessionLayout.Upright.split) {
-                if trackpadSide == .left { trackpad(upright) }
-                SpecialKeysView(state: parts.keyboard, pad: parts.trackpad, metrics: upright.keyMetrics,
-                                side: trackpadSide, shape: .sixteenNine)
-                    .frame(width: upright.keys.width, height: upright.keys.height,
-                           alignment: trackpadSide == .left ? .bottomTrailing : .bottomLeading)
-                if trackpadSide == .right { trackpad(upright) }
+                .accessibilityLabel(directTouch ? "Switch to Trackpad" : "Switch to Direct Touch")
+                .accessibilityIdentifier("pointerModeButton")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(MacKeysBar.keys) { key in
+                            KeyCap(state: parts.keyboard, key: key).frame(width: 44, height: 44)
+                        }
+                    }
+                }
             }
-            .allowsHitTesting(live)
-            .opacity(live ? 1 : 0.5)
-            .padding(.top, upright.spacing.pad)
-            .frame(width: size.width, alignment: .top)
-            .background(alignment: .top) {
-                Rectangle().fill(KeyLook.panel).frame(height: size.height).ignoresSafeArea(edges: .bottom)
-            }
-            .padding(.top, upright.band.minY - upright.spacing.pad - upright.picture.maxY)
-            .zIndex(1)
-            Spacer(minLength: 0)
+            .padding(.horizontal, 8)
+            .frame(height: min(48, visibleHeight))
+            .background(KeyLook.panel)
         }
-    }
-
-    private func trackpad(_ upright: SessionLayout.Upright) -> some View {
-        TrackpadView(engine: parts.trackpad)
-            .frame(width: upright.trackpad.width, height: upright.trackpad.height)
-            .background(KeyLook.keyFill, in: RoundedRectangle(cornerRadius: TrackpadView.cornerRadius, style: .continuous))
+        .frame(width: size.width, height: visibleHeight, alignment: .top)
+        .background {
+            MacTypingField(up: up, state: parts.keyboard, pinned: phase == .password && !showBack,
+                           macKeysBar: false, keyboardType: .default)
+                .frame(width: 1, height: 1)
+        }
     }
 
     @ViewBuilder private var panel: some View {
