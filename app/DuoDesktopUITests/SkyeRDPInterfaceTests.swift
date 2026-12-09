@@ -31,9 +31,11 @@ final class SkyeRDPInterfaceTests: XCTestCase {
         waitForExpectations(timeout: 5)
         attach(app, name: "RDP-pinch-zoom-full-screen")
         let handle = app.descendants(matching: .any)["rdpPanelHandle"].firstMatch
-        let target = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
-        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.3, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.2)
+        // Synthesized drags do not reliably reach the SwiftUI drag gesture in the simulator;
+        // the menu moves the panel the same way (dragging is checked on a device).
+        XCTAssertTrue(handle.exists)
+        app.buttons["rdpControls"].tap()
+        app.buttons["Move Controls to Other Side"].tap()
         let rightSide = NSPredicate { _, _ in handle.frame.midX > app.frame.midX }
         expectation(for: rightSide, evaluatedWith: handle)
         waitForExpectations(timeout: 5)
