@@ -28,7 +28,7 @@ struct MacListScreen: View {
                             .frame(width: 56, height: 56)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("SkyeRDP").font(.title2.weight(.bold))
+                            Text("SKY RDP").font(.title2.weight(.bold))
                             Text("by Skysoft").font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()

@@ -22,7 +22,11 @@ final class SkyeRDPInterfaceTests: XCTestCase {
         XCTAssertGreaterThan(expanded.width, app.frame.width * 0.95)
         XCTAssertGreaterThan(expanded.height, app.frame.height * 0.95)
         pad.pinch(withScale: 2, velocity: 1)
-        let zoomed = NSPredicate { _, _ in (pad.value as? String ?? "") != "Zoom 100 percent" }
+        let zoomed = NSPredicate { _, _ in
+            guard let value = pad.value as? String,
+                  let percent = value.split(separator: " ").dropFirst().first.flatMap({ Int($0) }) else { return false }
+            return percent > 100
+        }
         expectation(for: zoomed, evaluatedWith: pad)
         waitForExpectations(timeout: 5)
         attach(app, name: "RDP-pinch-zoom-full-screen")

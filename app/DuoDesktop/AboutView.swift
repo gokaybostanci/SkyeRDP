@@ -77,7 +77,7 @@ struct AboutList: View {
     var body: some View {
             List {
                 Section {
-                    LabeledContent("SkyeRDP", value: "by Skysoft")
+                    LabeledContent("SKY RDP", value: "by Skysoft")
                     Link("Support / Destek", destination: URL(string: "https://www.skysoft.com.tr/")!)
                     Link("Privacy / Gizlilik", destination: URL(string: "https://gokaybostanci.github.io/SkyeRDP/privacy.html")!)
                     LabeledContent("Version", value: AboutView.version)
@@ -85,7 +85,7 @@ struct AboutList: View {
                         Text(String(AboutView.glassActCommit.prefix(12))).font(.body.monospaced())
                     }
                 } footer: {
-                    Text("SkyeRDP by Skysoft is based on Duo Desktop and Glass Act’s viewer library. Original licences and acknowledgements are preserved below.")
+                    Text("SKY RDP by Skysoft is based on Duo Desktop and Glass Act’s viewer library. Original licences and acknowledgements are preserved below.")
                 }
                 Section {
                     // The picture's rate, moved here from the keys sheet (it read "—" outside a session).

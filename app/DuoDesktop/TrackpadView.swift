@@ -34,6 +34,7 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         let gesture = UILongPressGestureRecognizer(target: self, action: #selector(rightPressed(_:)))
         gesture.minimumPressDuration = 0.55
         gesture.allowableMovement = 8
+        gesture.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         gesture.delegate = self
         gesture.isEnabled = false
         return gesture
