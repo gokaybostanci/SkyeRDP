@@ -98,6 +98,12 @@ struct RemoteDesktopScreen: View {
     @State private var resizeWork: DispatchWorkItem?
     @State private var resizeStatus = ""
     @State private var help = false
+    /// The Windows scale (text size) the session last asked for, so a change alone sends a new display layout.
+    @State private var sentTextSize: RDPScreen.TextSize?
+    /// Keeps the desktop out from under the display's rounded corners and camera area (on by default).
+    @AppStorage("rdp.keepClearOfCorners") private var keepClear = true
+    /// The window's safe area, read from UIKit because this screen ignores it to draw edge to edge.
+    @State private var windowSafe = UIEdgeInsets.zero
     @AppStorage(TrackpadSide.storageKey) private var trackpadSide: TrackpadSide = .standard
     private let normalPhone = PhoneKind.current
 
@@ -121,6 +127,10 @@ struct RemoteDesktopScreen: View {
                 let wide = SessionLayout.isHorizontal(proxy.size)
                 systemKeyboardLayout(proxy.size, originY: proxy.frame(in: .global).minY, up: wide ? $wideTyping : $typing)
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                .onChange(of: proxy.size, initial: true) { _, _ in
+                    // After the turn has settled, so the window reports the new orientation's insets.
+                    DispatchQueue.main.async { windowSafe = RDPCornerClearance.windowSafeArea() }
+                }
                 .onChange(of: wide, initial: true) { _, now in
                     if wideNow != now { wideNow = now }
                     // Turning lets go of every held key and button and puts the keyboard away (as a Mac's session).
@@ -187,6 +197,7 @@ struct RemoteDesktopScreen: View {
             Button("OK", role: .cancel) { clipboardNotice = nil }
         } message: { Text(clipboardNotice ?? "") }
         .onChange(of: current.rdpSize) { _, _ in scheduleResize() }
+        .onChange(of: current.rdpTextSize) { _, _ in scheduleResize() }
         .alert("Desktop controls", isPresented: $help) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -259,11 +270,13 @@ struct RemoteDesktopScreen: View {
     // MARK: Layouts (as JetKVMOnlyScreen and SessionScreen)
 
     /// The picture area: the PC's picture, and over it, while not live, the sign-in / connecting / ended panel.
-    private func pictureArea() -> some View {
+    private func pictureArea(clear: EdgeInsets) -> some View {
         ZStack {
             Color.black
             RDPPicture(view: picture)
                 .opacity(live ? 1 : 0)
+                // Automatic resolution sizes Windows to this smaller area, so nothing lands under a corner.
+                .padding(clear)
                 .accessibilityIdentifier("rdpPicture")
             if live && !directTouch {
                 TrackpadView(engine: parts.trackpad, longPressRightClick: true,
@@ -295,14 +308,17 @@ struct RemoteDesktopScreen: View {
             requested = CGSize(width: Int(current.rdpScreen.width), height: Int(current.rdpScreen.height))
         }
         let active = session
-        if requested.width == CGFloat(picture.canvas.width), requested.height == CGFloat(picture.canvas.height) {
+        let text = current.rdpScreen.textSize
+        if requested.width == CGFloat(picture.canvas.width), requested.height == CGFloat(picture.canvas.height),
+           text == sentTextSize {
             resizeStatus = "\(picture.canvas.width) × \(picture.canvas.height)"
             return
         }
         resizeStatus = "Waiting for display support; current size is kept if unavailable"
         let work = DispatchWorkItem {
             guard let active, session === active else { return }
-            active.requestDesktopSize(requested)
+            active.requestDesktopSize(requested, textSize: text)
+            sentTextSize = text
             resizeWork = nil
         }
         resizeWork = work
@@ -314,10 +330,13 @@ struct RemoteDesktopScreen: View {
         let inset = SimulatorSwitches.keyboardInset ?? keyboardInset
         let height = inset > 0 ? max(0, min(size.height, (keyboardTop ?? (originY + size.height - inset)) - originY)) : size.height
         let visible = CGSize(width: size.width, height: height)
-        return pictureArea()
+        let clear = keepClear ? RDPCornerClearance.insets(safe: windowSafe, keyboardUp: inset > 0) : EdgeInsets()
+        let inner = CGSize(width: max(0, visible.width - clear.leading - clear.trailing),
+                           height: max(0, visible.height - clear.top - clear.bottom))
+        return pictureArea(clear: clear)
             .frame(width: visible.width, height: visible.height)
             .overlay {
-                RDPFloatingControls(size: visible, keyboard: up, directTouch: $directTouch, scroll: $scrollMode,
+                RDPFloatingControls(size: inner, keyboard: up, directTouch: $directTouch, scroll: $scrollMode,
                                     clipboardReady: clipboardReady || SimulatorSwitches.rdpDemo,
                                     paste: { sendClipboard($0, paste: true) }, fit: { picture.resetViewport() },
                                     back: goBack, release: { controls.releaseAll() }, extra: {
@@ -326,9 +345,15 @@ struct RemoteDesktopScreen: View {
                         set: { value in store.update(entry.id) { $0.rdpSize = value } })) {
                         ForEach(RDPScreen.Size.allCases) { Text($0.label).tag($0) }
                     }
+                    Picker("Scale", selection: Binding(get: { current.rdpTextSize ?? .default },
+                        set: { value in store.update(entry.id) { $0.rdpTextSize = value } })) {
+                        ForEach(RDPScreen.TextSize.allCases) { Text($0.label).tag($0) }
+                    }
+                    Toggle("Keep Clear of Screen Corners", isOn: $keepClear)
                     if !resizeStatus.isEmpty { Text(resizeStatus) }
                     Button("Touch Help") { help = true }
                 }, extraKeys: AnyView(specialKeys))
+                .padding(clear)
             }
             .background {
                 MacTypingField(up: up, state: parts.keyboard, pinned: false, macKeysBar: false, keyboardType: .default)
@@ -514,6 +539,7 @@ struct RemoteDesktopScreen: View {
             target.screen.resolvedPixels = RDPAutoResolution.pixels(for: picture.bounds.size, scale: picture.screenScale)
         }
         let s = RemoteDesktopSession(target)
+        sentTextSize = target.screen.textSize
         password = ""
         let answer = trustAnswer
         let controls = controls
@@ -659,6 +685,34 @@ struct RDPTopBar: ViewModifier {
                 }
                 TopBarStandIn(width: SimulatorSwitches.topBarReserve ?? 0)
             }
+    }
+}
+
+/// How far the desktop keeps in from the display's edges so its corners (Start, a window's close button, the clock)
+/// are not cut off by the rounded display corners or hidden by the camera area. Any iPhone, the Duo's outer screen
+/// included.
+enum RDPCornerClearance {
+    /// Rounded iPhone displays have corner radii of about 39 to 62 pt; this covers the common ones.
+    static let radius: CGFloat = 56
+
+    /// How far in, on both axes, a rectangle's corner must sit to clear a display corner of `radius`: r(1 − 1/√2).
+    static func corner(radius: CGFloat) -> CGFloat { (radius * (1 - 1 / 2.squareRoot())).rounded(.up) }
+
+    /// The picture's insets. No safe area at all means square corners (a Home button): nothing to clear. The camera
+    /// side and the status bar side keep their whole inset; the bottom (only the Home indicator) only the corner, or
+    /// nothing with the keyboard up (the keyboard already covers the corners).
+    static func insets(safe: UIEdgeInsets, keyboardUp: Bool) -> EdgeInsets {
+        guard max(safe.top, safe.bottom, safe.left, safe.right) > 0 else { return EdgeInsets() }
+        let c = corner(radius: radius)
+        return EdgeInsets(top: max(c, safe.top), leading: max(c, safe.left),
+                          bottom: keyboardUp ? 0 : c, trailing: max(c, safe.right))
+    }
+
+    @MainActor static func windowSafeArea() -> UIEdgeInsets {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        guard let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first else { return .zero }
+        return window.safeAreaInsets
     }
 }
 

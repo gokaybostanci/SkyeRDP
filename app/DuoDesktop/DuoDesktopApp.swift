@@ -22,7 +22,7 @@ struct RootView: View {
         Group {
             // A normal iPhone (not a Duo, by its model identifier: `PhoneKind`): its own layout, upright and sideways;
             // never the outer screen's views. The Duo goes on exactly as before, below.
-            if let computer = openComputer, !(sizeClass == .compact && !PhoneKind.current && !SimulatorSwitches.forceOpenLayout) {
+            if let computer = openComputer, !onOuterScreen || Self.fitsOuterScreen(computer) {
                 // A computer opened in Terminal or JetKVM from the list: its own screen, no Glass Act session, whether
                 // or not it also has Screen Sharing. Not on the Duo's outer screen, which is for a Mac's dialogs.
                 ownScreen(computer)
@@ -38,6 +38,9 @@ struct RootView: View {
                     OuterSessionView(model: model, grid: grid, list: list)
                 } else if outerConnecting && list.macs.count <= 1 {
                     OuterConnectingView(name: model.mac?.name ?? "the Mac")
+                } else if Self.outerShowsAllComputers {
+                    // Remote Desktop builds: the whole list, as on any iPhone, so a PC can be opened here too.
+                    MacListScreen(model: model, list: list, lock: lock)
                 } else if !list.macs.isEmpty {
                     // No session and more than one Mac: the list, never a guess (it shows connecting too).
                     OuterMacList(model: model, list: list)
@@ -119,6 +122,29 @@ struct RootView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + after) { model.disconnect() }
             }
         }
+    }
+
+    /// The Duo folded: its small outer screen.
+    private var onOuterScreen: Bool {
+        sizeClass == .compact && !PhoneKind.current && !SimulatorSwitches.forceOpenLayout
+    }
+
+    /// Remote Desktop lays itself out for any screen size (full screen, floating controls), so it also runs on the
+    /// Duo's outer screen and stays open through folding and unfolding. Terminal and JetKVM keep the open screen.
+    static func fitsOuterScreen(_ e: MacEntry) -> Bool {
+        #if DUO_RDP
+        return ComputerNav.shared.way == .screenSharing && e.hasRemoteDesktop
+        #else
+        return false
+        #endif
+    }
+
+    static var outerShowsAllComputers: Bool {
+        #if DUO_RDP
+        true
+        #else
+        false
+        #endif
     }
 
     /// The computer open on its own screen, if one is (`ComputerNav`).

@@ -55,6 +55,8 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
     // Session-thread-only dirty bit: deliver a paint skipped while the main queue was busy.
     private var repaintNeeded = false
     private var requestedSize: CGSize?
+    /// The Windows scale (text size) sent with the next display resize; changed live from the quick settings.
+    private var scale: RDPScreen
     private var resizeRequestedAt: TimeInterval = 0
     private var resizeWaitReported = false
     var onResizeStatus: (String) -> Void = { _ in }
@@ -92,8 +94,9 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
         if token != 0 { DispatchQueue.main.async { self.onClipboardAcknowledged(token) } }
     }
 
-    func requestDesktopSize(_ size: CGSize?) {
+    func requestDesktopSize(_ size: CGSize?, textSize: RDPScreen.TextSize? = nil) {
         lock.withLock {
+            if let textSize { scale.textSize = textSize }
             requestedSize = size
             resizeRequestedAt = ProcessInfo.processInfo.systemUptime
             resizeWaitReported = false
@@ -101,9 +104,10 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
     }
 
     private func sendPendingResize(_ context: UnsafeMutablePointer<rdpContext>) {
-        guard let size = lock.withLock({ requestedSize }) else { return }
+        guard let pending = lock.withLock({ requestedSize.map { ($0, scale) } }) else { return }
+        let (size, screen) = pending
         let result = duo_display_resize(context, UInt32(size.width), UInt32(size.height),
-                                        target.screen.desktopScale, target.screen.deviceScale)
+                                        screen.desktopScale, screen.deviceScale)
         if result == 0 {
             let notify = lock.withLock { () -> Bool in
                 guard requestedSize == size, !resizeWaitReported,
@@ -130,7 +134,7 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
         return registryLock.withLock { registry[UnsafeMutableRawPointer(i)] }
     }
 
-    init(_ target: Target) { self.target = target }
+    init(_ target: Target) { self.target = target; scale = target.screen }
 
     func start() {
         let t = Thread { [self] in run() }
