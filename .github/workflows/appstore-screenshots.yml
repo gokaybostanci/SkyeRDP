@@ -1,0 +1,93 @@
+name: App Store screenshots
+
+# Takes the App Store pictures with AppStoreShotsUITests on the largest iPhone simulator (6.9-inch set) and on
+# iPhone Duo. The PC shown is the made-up demo desktop of --rdp-demo; nothing connects. Uploads nothing to Apple.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          for tool in xcodegen cmake ninja pkg-config; do
+            command -v "$tool" >/dev/null || brew install "$tool"
+          done
+          if ! command -v rustup >/dev/null; then
+            brew install rustup
+            echo "$(brew --prefix rustup)/bin" >> "$GITHUB_PATH"
+            export PATH="$(brew --prefix rustup)/bin:$PATH"
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Restore FreeRDP build
+        uses: actions/cache/restore@v4
+        with:
+          key: freerdp-xcode27.2-arm64-${{ hashFiles('app/scripts/build-freerdp.sh') }}
+          path: |
+            vendor/freerdp-build/FreeRDP.xcframework
+            vendor/freerdp-build/built-pins
+            vendor/freerdp-build/*-LICENSE.txt
+      - name: Fetch dependencies and generate project
+        working-directory: app
+        run: |
+          set -euo pipefail
+          bash scripts/fetch-glassact.sh
+          bash scripts/build-freerdp.sh
+          DUO_RDP=YES xcodegen generate
+      - name: Take screenshots
+        working-directory: app
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available
+          big=$(xcrun simctl list devices available | grep -E '^ +iPhone [0-9]+ Pro Max \(' | sort -V | tail -1 | sed -E 's/^ +(.*) \(([0-9A-F-]{36})\).*/\1|\2/')
+          duo=$(xcrun simctl list devices available | grep -E '^ +iPhone Duo \(' | head -1 | sed -E 's/^ +(.*) \(([0-9A-F-]{36})\).*/\1|\2/')
+          echo "Large iPhone: $big"; echo "Duo: $duo"
+          mkdir -p build/shots
+          for entry in "$big" "$duo"; do
+            name=${entry%%|*}; udid=${entry##*|}
+            [ -n "$udid" ] || continue
+            out="$PWD/build/shots/$(echo "$name" | tr ' ' '-')"
+            mkdir -p "$out"
+            xcrun simctl boot "$udid" || true
+            xcrun simctl bootstatus "$udid" -b
+            xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+              --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+            TEST_RUNNER_DUO_STORE_UI=1 TEST_RUNNER_DUO_STORE_SHOTS="$out" \
+            xcodebuild test -project DuoDesktop.xcodeproj -scheme DuoDesktopUITests \
+              -destination "id=$udid" -derivedDataPath build/ci/DerivedData \
+              -resultBundlePath "build/shots/$(basename "$out").xcresult" \
+              -only-testing:DuoDesktopUITests/AppStoreShotsUITests \
+              CODE_SIGNING_ALLOWED=NO 2>&1 | tee "build/shots/$(basename "$out").log" || echo "::warning::some shots failed on $name"
+            xcrun simctl shutdown "$udid" || true
+          done
+          find build/shots -name '*.png' -print
+          python3 - <<'PY'
+          import pathlib, struct
+          for p in sorted(pathlib.Path('build/shots').rglob('*.png')):
+              w, h = struct.unpack('>II', p.read_bytes()[16:24])
+              print(f'{p}: {w}x{h}')
+          PY
+      - name: Save screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appstore-screenshots
+          path: |
+            app/build/shots/**/*.png
+            app/build/shots/*.log
+          if-no-files-found: warn
+          retention-days: 30
