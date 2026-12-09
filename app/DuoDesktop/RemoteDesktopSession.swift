@@ -59,7 +59,13 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
     private var scale: RDPScreen
     private var resizeRequestedAt: TimeInterval = 0
     private var resizeWaitReported = false
+    /// The real size, sent after a nudge (`RDPResizePlan`), once Windows has had time to apply the nudge.
+    private var followUpSize: CGSize?
+    /// Windows drops a layout that arrives while it is still applying the previous one: sends wait until then.
+    private var resizeNotBefore: TimeInterval = 0
     var onResizeStatus: (String) -> Void = { _ in }
+    /// Display resizing is not offered by this PC (or it refused), so a new scale needs a reconnect.
+    var onResizeUnavailable: () -> Void = {}
     var onClipboardText: (String) -> Void = { _ in }
     var onClipboardAcknowledged: (UInt64) -> Void = { _ in }
     var onClipboardAvailable: (Bool) -> Void = { _ in }
@@ -94,17 +100,25 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
         if token != 0 { DispatchQueue.main.async { self.onClipboardAcknowledged(token) } }
     }
 
-    func requestDesktopSize(_ size: CGSize?, textSize: RDPScreen.TextSize? = nil) {
+    /// Asks Windows for a display size (nil: nothing pending). `scaleOnly`: the size is the current one and only the
+    /// scale changed, which Windows ignores in a same-size layout, so a size 2 pixels off goes first.
+    func requestDesktopSize(_ size: CGSize?, textSize: RDPScreen.TextSize? = nil, scaleOnly: Bool = false) {
         lock.withLock {
             if let textSize { scale.textSize = textSize }
-            requestedSize = size
+            let steps = size.map { RDPResizePlan.steps(for: $0, scaleOnly: scaleOnly) } ?? []
+            requestedSize = steps.first
+            followUpSize = steps.count > 1 ? steps[1] : nil
             resizeRequestedAt = ProcessInfo.processInfo.systemUptime
             resizeWaitReported = false
         }
     }
 
     private func sendPendingResize(_ context: UnsafeMutablePointer<rdpContext>) {
-        guard let pending = lock.withLock({ requestedSize.map { ($0, scale) } }) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let pending = lock.withLock({ () -> (CGSize, RDPScreen)? in
+            guard now >= resizeNotBefore else { return nil }
+            return requestedSize.map { ($0, scale) }
+        }) else { return }
         let (size, screen) = pending
         let result = duo_display_resize(context, UInt32(size.width), UInt32(size.height),
                                         screen.desktopScale, screen.deviceScale)
@@ -117,12 +131,21 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
             }
             if notify { DispatchQueue.main.async {
                 self.onResizeStatus("Display resize unavailable; keeping current size")
+                self.onResizeUnavailable()
             } }
             return
         }
-        lock.withLock { if requestedSize == size { requestedSize = nil } }
+        let more = lock.withLock { () -> Bool in
+            guard requestedSize == size else { return true }
+            requestedSize = result == 1 ? followUpSize : nil
+            followUpSize = nil
+            resizeNotBefore = now + RDPResizePlan.settle
+            return requestedSize != nil
+        }
+        if more { return }
         DispatchQueue.main.async {
             self.onResizeStatus(result == 1 ? "Size requested" : "Keeping current size — server rejected resize")
+            if result != 1 { self.onResizeUnavailable() }
         }
     }
 
@@ -362,6 +385,18 @@ extension RemoteDesktopSession.Target {
     init(_ e: MacEntry, host: String, password: String) {
         self.init(name: e.name, host: host, port: e.rdpPortValue, user: e.rdpUser ?? "", password: password, screen: e.rdpScreen,
                   savedCertificate: e.rdpCertificate)
+    }
+}
+/// The display layouts sent for one resize. Windows ignores a layout of the size it already has, even when the scale
+/// in it is new, so a scale-only change goes as a size 2 pixels narrower (wider at the 200-pixel floor) first, then
+/// the real size. Layouts are spaced by `settle`, as Windows drops one that arrives mid-resize.
+enum RDPResizePlan {
+    static let settle: TimeInterval = 1.2
+
+    static func steps(for size: CGSize, scaleOnly: Bool) -> [CGSize] {
+        guard scaleOnly else { return [size] }
+        let nudged = CGSize(width: size.width - 2 >= 200 ? size.width - 2 : size.width + 2, height: size.height)
+        return [nudged, size]
     }
 }
 #endif

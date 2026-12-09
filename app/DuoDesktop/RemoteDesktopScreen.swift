@@ -104,6 +104,11 @@ struct RemoteDesktopScreen: View {
     @AppStorage("rdp.keepClearOfCorners") private var keepClear = true
     /// The window's safe area, read from UIKit because this screen ignores it to draw edge to edge.
     @State private var windowSafe = UIEdgeInsets.zero
+    /// A new scale was sent and not yet seen through: if this PC cannot resize live, it reconnects with it.
+    @State private var scalePending = false
+    /// Checks after a resize that Windows took the size asked for (it can drop one mid-fold), and asks again.
+    @State private var resizeCheck: DispatchWorkItem?
+    @State private var resizeRetries = 0
     @AppStorage(TrackpadSide.storageKey) private var trackpadSide: TrackpadSide = .standard
     private let normalPhone = PhoneKind.current
 
@@ -127,9 +132,10 @@ struct RemoteDesktopScreen: View {
                 let wide = SessionLayout.isHorizontal(proxy.size)
                 systemKeyboardLayout(proxy.size, originY: proxy.frame(in: .global).minY, up: wide ? $wideTyping : $typing)
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
-                .onChange(of: proxy.size, initial: true) { _, _ in
-                    // After the turn has settled, so the window reports the new orientation's insets.
-                    DispatchQueue.main.async { windowSafe = RDPCornerClearance.windowSafeArea() }
+                .background {
+                    // The window's own safe area, reported whenever it changes: a turn, a fold, the other screen.
+                    SafeAreaReader { if windowSafe != $0 { windowSafe = $0 } }
+                        .allowsHitTesting(false)
                 }
                 .onChange(of: wide, initial: true) { _, now in
                     if wideNow != now { wideNow = now }
@@ -146,7 +152,12 @@ struct RemoteDesktopScreen: View {
                     .ignoresSafeArea()
             }
             .onChange(of: keyboardInset) { old, new in
-                if new != old { picture.resetViewport() }
+                guard (new > 0) != (old > 0) else { return }
+                // Keyboard up: Windows keeps its size and the picture zooms in on the pointer (where the typing
+                // is), following it; keyboard down: the whole desktop again.
+                picture.zoomForKeyboard = new > 0
+                if new > 0 { picture.gestures.cancel(); picture.follow = true } else { picture.resetViewport() }
+                if new == 0 { scheduleResize() }
             }
             .ignoresSafeArea(.keyboard)
             .background(Color.black)
@@ -296,10 +307,15 @@ struct RemoteDesktopScreen: View {
         .clipped()
     }
 
-    private func scheduleResize() {
+    private func scheduleResize(retry: Bool = false) {
         resizeWork?.cancel()
+        resizeCheck?.cancel(); resizeCheck = nil
+        if !retry { resizeRetries = 0 }
         session?.requestDesktopSize(nil)
         guard live else { return }
+        // With the keyboard up the desktop keeps its size (the picture zooms instead), so Windows does not
+        // rearrange every time the keyboard comes and goes.
+        guard (SimulatorSwitches.keyboardInset ?? keyboardInset) == 0 else { return }
         let requested: CGSize
         if current.rdpSize == .automatic {
             guard let size = RDPAutoResolution.pixels(for: picture.bounds.size, scale: picture.screenScale) else { return }
@@ -315,14 +331,38 @@ struct RemoteDesktopScreen: View {
             return
         }
         resizeStatus = "Waiting for display support; current size is kept if unavailable"
+        let sameSize = requested.width == CGFloat(picture.canvas.width) && requested.height == CGFloat(picture.canvas.height)
         let work = DispatchWorkItem {
             guard let active, session === active else { return }
-            active.requestDesktopSize(requested, textSize: text)
+            if text != sentTextSize { scalePending = true }
+            active.requestDesktopSize(requested, textSize: text, scaleOnly: sameSize)
             sentTextSize = text
             resizeWork = nil
+            // Windows can drop a layout that comes mid-resize (folding sends several): check, and ask again.
+            let check = DispatchWorkItem {
+                guard live, session === active, resizeRetries < 3 else { return }
+                if requested.width != CGFloat(picture.canvas.width) || requested.height != CGFloat(picture.canvas.height) {
+                    resizeRetries += 1
+                    scheduleResize(retry: true)
+                } else {
+                    scalePending = false
+                }
+            }
+            resizeCheck = check
+            DispatchQueue.main.asyncAfter(deadline: .now() + RDPResizePlan.settle * 2 + 1, execute: check)
         }
         resizeWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    /// This PC cannot change its display live: a new scale takes a quick reconnect to the same Windows session.
+    private func reconnectForScale() {
+        guard scalePending, live, let pw = held.password else { return }
+        scalePending = false
+        controls.releaseAll()
+        controls.input.output = nil
+        session?.stop()
+        connect(with: pw, typed: false)
     }
 
     /// The desktop occupies the complete screen. Floating controls reserve no layout space.
@@ -540,6 +580,7 @@ struct RemoteDesktopScreen: View {
         }
         let s = RemoteDesktopSession(target)
         sentTextSize = target.screen.textSize
+        scalePending = false
         password = ""
         let answer = trustAnswer
         let controls = controls
@@ -606,6 +647,10 @@ struct RemoteDesktopScreen: View {
         s.onResizeStatus = { [weak s] status in
             guard let s, session === s else { return }
             resizeStatus = status
+        }
+        s.onResizeUnavailable = { [weak s] in
+            guard let s, session === s else { return }
+            reconnectForScale()
         }
         s.onPointerMoved = { [weak s, picture] x, y in
             guard let s, session === s else { return }
@@ -752,6 +797,9 @@ final class RDPPictureView: UIView {
     lazy var gestures = RDPGestures(picture: self)
     var onBoundsChange: (() -> Void)?
     private var lastBounds = CGSize.zero
+    private var lastScale: CGFloat = 0
+    /// The keyboard is up: the picture stays zoomed on the pointer, even as its area shrinks for the keyboard.
+    var zoomForKeyboard = false
     var screenScale: CGFloat { window?.screen.scale ?? 3 }
     var displayedFrame: CGRect { video.frame }
 
@@ -776,7 +824,7 @@ final class RDPPictureView: UIView {
 
     func resetViewport() {
         gestures.cancel()
-        follow = false
+        follow = zoomForKeyboard
         viewport.zoom = 1; viewport.pan = .zero
         updateViewport()
     }
@@ -814,10 +862,12 @@ final class RDPPictureView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if lastBounds != bounds.size {
+        // A new size, or the same size on a screen of another density (the Duo's other screen).
+        if lastBounds != bounds.size || lastScale != screenScale {
             gestures.cancel()
             lastBounds = bounds.size
-            viewport.zoom = 1; viewport.pan = .zero; follow = false
+            lastScale = screenScale
+            viewport.zoom = 1; viewport.pan = .zero; follow = zoomForKeyboard
             DispatchQueue.main.async { [weak self] in self?.onZoomChanged?(1) }
             DispatchQueue.main.async { [weak self] in self?.onBoundsChange?() }
         }
@@ -894,6 +944,34 @@ final class RDPPictureView: UIView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.show(pb) }
     }
     #endif
+}
+
+/// Reports the window's safe area each time it changes (a turn, a fold, moving to the Duo's other screen).
+struct SafeAreaReader: UIViewRepresentable {
+    let changed: (UIEdgeInsets) -> Void
+
+    final class Probe: UIView {
+        var changed: ((UIEdgeInsets) -> Void)?
+        private var last: UIEdgeInsets?
+        private func report() {
+            let insets = window?.safeAreaInsets ?? .zero
+            guard window != nil, insets != last else { return }
+            last = insets
+            let changed = changed
+            DispatchQueue.main.async { changed?(insets) }
+        }
+        override func didMoveToWindow() { super.didMoveToWindow(); last = nil; report() }
+        override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); report() }
+        override func layoutSubviews() { super.layoutSubviews(); report() }
+    }
+
+    func makeUIView(context: Context) -> Probe {
+        let v = Probe()
+        v.isUserInteractionEnabled = false
+        v.changed = changed
+        return v
+    }
+    func updateUIView(_ v: Probe, context: Context) { v.changed = changed }
 }
 
 struct RDPPicture: UIViewRepresentable {

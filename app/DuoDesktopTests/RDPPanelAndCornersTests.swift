@@ -28,5 +28,24 @@ final class RDPPanelAndCornersTests: XCTestCase {
         let up = RDPCornerClearance.insets(safe: UIEdgeInsets(top: 59, left: 0, bottom: 34, right: 0), keyboardUp: true)
         XCTAssertEqual([up.top, up.leading, up.bottom, up.trailing], [59, c, 0, c])
     }
+
+    func testTwoFingersMovingTogetherScrollAndSpreadingZooms() {
+        // Moving together (little spread change): a scroll once they have moved 10 pt.
+        XCTAssertEqual(TwoFingerIntent.decide(spreadChange: 3, travel: 6), .undecided)
+        XCTAssertEqual(TwoFingerIntent.decide(spreadChange: 4, travel: 12), .scroll)
+        // A long scroll with the fingers drifting apart stays a scroll (decided early, never changed).
+        XCTAssertEqual(TwoFingerIntent.decide(spreadChange: 20, travel: 40), .scroll)
+        // Spreading with the centre still: a zoom.
+        XCTAssertEqual(TwoFingerIntent.decide(spreadChange: 30, travel: 4), .pinch)
+        XCTAssertEqual(TwoFingerIntent.decide(spreadChange: -30, travel: 4), .pinch)
+    }
+
+    func testScaleOnlyChangeNudgesTheSizeFirst() {
+        let size = CGSize(width: 2556, height: 1178)
+        XCTAssertEqual(RDPResizePlan.steps(for: size, scaleOnly: false), [size])
+        XCTAssertEqual(RDPResizePlan.steps(for: size, scaleOnly: true), [CGSize(width: 2554, height: 1178), size])
+        let small = CGSize(width: 200, height: 400)
+        XCTAssertEqual(RDPResizePlan.steps(for: small, scaleOnly: true), [CGSize(width: 202, height: 400), small])
+    }
 }
 #endif

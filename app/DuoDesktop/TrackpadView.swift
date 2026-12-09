@@ -11,22 +11,27 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
     @objc private func mouseHovered(_ gesture: UIHoverGestureRecognizer) {
         onMouseHover?(gesture.state == .began || gesture.state == .changed)
     }
-    var onPinch: ((CGFloat, CGPoint) -> Void)? {
-        didSet { pinch.isEnabled = onPinch != nil }
-    }
-    private lazy var pinch: UIPinchGestureRecognizer = {
-        let gesture = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
-        gesture.isEnabled = false
-        gesture.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        return gesture
-    }()
-    @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
-        if gesture.state == .began { engine?.releaseAll(); cancelGlideAndTouches() }
-        if gesture.state == .began || gesture.state == .changed {
-            onPinch?(gesture.scale, gesture.location(in: self))
-            gesture.scale = 1
+    /// Two fingers spreading or closing zoom (the factor since the last call, and the fingers' centre). Two fingers
+    /// moving together still scroll: the first ~10 pt of movement decide which it is (`TwoFingerIntent`), so a
+    /// scroll is never taken over by a zoom halfway through.
+    var onPinch: ((CGFloat, CGPoint) -> Void)?
+    private var intent = TwoFingerIntent.undecided
+    private var startSpread: CGFloat = 0
+    private var lastSpread: CGFloat = 0
+    private var twoTravel: CGFloat = 0
+    private var heldScroll = CGPoint.zero
+
+    /// How far apart the fingers are: twice their mean distance from their centre.
+    private func spread(_ set: Set<UITouch>) -> CGFloat {
+        let c = centroid(set)
+        guard set.count > 1 else { return 0 }
+        let total = set.reduce(CGFloat(0)) { sum, t in
+            let p = t.location(in: self)
+            return sum + hypot(p.x - c.x, p.y - c.y)
         }
+        return 2 * total / CGFloat(set.count)
     }
+
     var longPressRightClick = false {
         didSet { rightPress.isEnabled = longPressRightClick }
     }
@@ -72,7 +77,6 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         // The surface is drawn by SwiftUI as Liquid Glass (`TrackpadView.surface`); this view only takes touches.
         backgroundColor = .clear
         addGestureRecognizer(rightPress)
-        addGestureRecognizer(pinch)
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(mouseHovered(_:))))
         isAccessibilityElement = true
         accessibilityLabel = "Trackpad"
@@ -108,10 +112,16 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
             engine?.resetScroll()
             scrollVelocity = .zero
             buttonScrolled = false
+            intent = .undecided
         }
         touches.formUnion(new)
         maxTouches = max(maxTouches, touches.count)
         if touches.count > 1 { pendingDrag = false }
+        if touches.count >= 2, intent == .undecided {
+            startSpread = spread(touches)
+            twoTravel = 0
+            heldScroll = .zero
+        }
         lastCentroid = centroid(touches)
         lastTime = now
     }
@@ -128,6 +138,33 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         travel += hypot(dx, dy)
         if maxTouches >= 2 {
             guard touches.count >= 2 else { return }
+            if onPinch != nil, intent != .scroll {
+                let spreadNow = spread(touches)
+                if intent == .pinch {
+                    if lastSpread > 0, spreadNow > 0 { onPinch?(spreadNow / lastSpread, c) }
+                    lastSpread = spreadNow
+                    return
+                }
+                twoTravel += hypot(dx, dy)
+                heldScroll.x += dx; heldScroll.y += dy
+                intent = TwoFingerIntent.decide(spreadChange: spreadNow - startSpread, travel: twoTravel)
+                switch intent {
+                case .pinch:
+                    engine.releaseAll()
+                    cancelGlideAndTouches()
+                    if startSpread > 0, spreadNow > 0 { onPinch?(spreadNow / startSpread, c) }
+                    lastSpread = spreadNow
+                    return
+                case .scroll:
+                    // The movement held back while deciding is sent now, so nothing is lost.
+                    engine.scroll(dx: heldScroll.x, dy: heldScroll.y)
+                    heldScroll = .zero
+                    scrollVelocity = CGPoint(x: dx / dt, y: dy / dt)
+                    return
+                case .undecided:
+                    return
+                }
+            }
             engine.scroll(dx: dx, dy: dy)
             scrollVelocity = CGPoint(x: dx / dt, y: dy / dt)
         } else if engine.scrollHeld {
@@ -205,6 +242,22 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
     override func willMove(toWindow newWindow: UIWindow?) {
         if newWindow == nil { engine?.releaseAll() }
         super.willMove(toWindow: newWindow)
+    }
+}
+
+/// What two fingers on the trackpad are doing: scrolling (moving together) or zooming (spreading or closing).
+enum TwoFingerIntent: Equatable {
+    case undecided, scroll, pinch
+
+    /// Movement of the fingers' centre that settles a scroll, and change of their spread that settles a zoom.
+    static let scrollTravel: CGFloat = 10
+    static let pinchSpread: CGFloat = 28
+
+    static func decide(spreadChange: CGFloat, travel: CGFloat) -> TwoFingerIntent {
+        let change = abs(spreadChange)
+        if change >= pinchSpread, change > travel { return .pinch }
+        if travel >= scrollTravel, travel >= change { return .scroll }
+        return .undecided
     }
 }
 
