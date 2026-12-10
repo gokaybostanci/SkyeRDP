@@ -56,6 +56,14 @@ final class MacTypingView: UIView, UIKeyInput {
             if isFirstResponder { reloadInputViews() }
         }
     }
+    /// The keys in the row above the keyboard (nil: the Mac keys, `MacKeysBar.keys`).
+    var barKeys: [MacKey]? {
+        didSet {
+            guard barKeys != oldValue else { return }
+            rebuildAccessory()
+            if isFirstResponder { reloadInputViews() }
+        }
+    }
     /// Sideways on our own keyboard: no system keyboard, only a clear one-point input view, so our keys' clicks
     /// can play (`KeyFeedback`). Hardware keyboard typing still arrives through `insertText`.
     var clickOnly = false {
@@ -72,7 +80,7 @@ final class MacTypingView: UIView, UIKeyInput {
     private func rebuildAccessory() {
         let host = ClickInputView(height: showsMacKeysBar && state != nil ? MacKeysBar.height : 0)
         if showsMacKeysBar, let state {
-            let bar = Self.makeAccessory(state)
+            let bar = Self.makeAccessory(state, keys: barKeys ?? MacKeysBar.keys)
             bar.frame = host.bounds
             host.addSubview(bar)
         }
@@ -109,8 +117,8 @@ final class MacTypingView: UIView, UIKeyInput {
     }
 
     /// The Mac keys the system keyboard lacks, in a row above it.
-    private static func makeAccessory(_ state: KeyboardState) -> UIView {
-        let host = UIHostingController(rootView: MacKeysBar(state: state))
+    private static func makeAccessory(_ state: KeyboardState, keys: [MacKey]) -> UIView {
+        let host = UIHostingController(rootView: MacKeysBar(state: state, keys: keys))
         host.view.frame = CGRect(x: 0, y: 0, width: 0, height: MacKeysBar.height)
         host.view.autoresizingMask = .flexibleWidth
         host.view.backgroundColor = .clear
@@ -124,6 +132,7 @@ final class MacTypingView: UIView, UIKeyInput {
 struct MacKeysBar: View {
     static let height: CGFloat = 48
     let state: KeyboardState
+    var keys: [MacKey] = Self.keys
 
     static let keys: [MacKey] = [
         MacKeyboardLayout.escape, MacKeyboardLayout.tab, MacKeyboardLayout.controlKey, MacKeyboardLayout.optionKey,
@@ -135,16 +144,24 @@ struct MacKeysBar: View {
         // The system keyboard's look (KeyLook): flat keys on a panel the colour of the keyboard's, with its large
         // rounded top edge, so the row reads as the keyboard's own top row. The panel runs on below the row, behind the
         // keyboard's own rounded top corners, so no picture shows between the two.
-        HStack(spacing: KeyMetrics.gap) {
-            ForEach(Self.keys) { key in
-                KeyCap(state: state, key: key).frame(width: 52, height: KeyMetrics.height)
-            }
+        // One row when it fits (the Duo's wide screen); else it scrolls sideways.
+        ViewThatFits(in: .horizontal) {
+            row.padding(.horizontal, KeyMetrics.gap)
+            ScrollView(.horizontal, showsIndicators: false) { row.padding(.horizontal, KeyMetrics.gap) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(alignment: .top) {
             KeyLook.panelShape.fill(KeyLook.panel)
                 .frame(height: Self.height + Self.panelRunOn)
                 .frame(height: Self.height, alignment: .top)
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: KeyMetrics.gap) {
+            ForEach(keys) { key in
+                KeyCap(state: state, key: key).frame(width: 52, height: KeyMetrics.height)
+            }
         }
     }
 
@@ -160,6 +177,8 @@ struct MacTypingField: UIViewRepresentable {
     let state: KeyboardState
     var pinned = false
     var macKeysBar = true
+    /// The row's keys, when not the Mac ones.
+    var barKeys: [MacKey]? = nil
     /// Sideways with our own keyboard: the responder holds only the clear click view (`MacTypingView.clickOnly`).
     var clickOnly = false
 
@@ -183,6 +202,7 @@ struct MacTypingField: UIViewRepresentable {
     func makeUIView(context: Context) -> MacTypingView {
         let v = MacTypingView(frame: .zero)
         v.engine = state.engine
+        v.barKeys = barKeys
         v.showsMacKeysBar = macKeysBar
         v.clickOnly = clickOnly
         v.keyboardType = keyboardType
@@ -200,6 +220,7 @@ struct MacTypingField: UIViewRepresentable {
     func updateUIView(_ v: MacTypingView, context: Context) {
         context.coordinator.up = $up
         context.coordinator.pinned = pinned
+        v.barKeys = barKeys
         v.showsMacKeysBar = macKeysBar
         v.clickOnly = clickOnly
         if v.keyboardType != keyboardType {

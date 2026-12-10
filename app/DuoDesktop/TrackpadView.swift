@@ -25,12 +25,13 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         return gesture
     }()
     @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
-        if gesture.state == .began { intent = .pinch; engine?.releaseAll(); cancelGlideAndTouches() }
+        if gesture.state == .began { intent = .pinch; engine?.releaseAll(); cancelGlideAndTouches(); onPinchBegan?() }
         if gesture.state == .began || gesture.state == .changed {
             onPinch?(gesture.scale, gesture.location(in: self))
             gesture.scale = 1
         }
     }
+    var onPinchBegan: (() -> Void)?
     private var intent = TwoFingerIntent.undecided
     private var startSpread: CGFloat = 0
     private var twoTravel: CGFloat = 0
@@ -271,6 +272,7 @@ struct TrackpadView: UIViewRepresentable {
     var longPressRightClick = false
     var ignoresIndirectPointer = false
     var onMouseHover: ((Bool) -> Void)? = nil
+    var onPinchBegan: (() -> Void)? = nil
     var onPinch: ((CGFloat, CGPoint) -> Void)? = nil
 
     /// The trackpad's surface: one large flat key, the keys' fill and corner, like the system keyboard's space bar.
@@ -282,6 +284,7 @@ struct TrackpadView: UIViewRepresentable {
         v.longPressRightClick = longPressRightClick
         v.ignoresIndirectPointer = ignoresIndirectPointer
         v.onPinch = onPinch
+        v.onPinchBegan = onPinchBegan
         v.onMouseHover = onMouseHover
         return v
     }
@@ -291,6 +294,7 @@ struct TrackpadView: UIViewRepresentable {
         v.longPressRightClick = longPressRightClick
         v.ignoresIndirectPointer = ignoresIndirectPointer
         v.onPinch = onPinch
+        v.onPinchBegan = onPinchBegan
         v.onMouseHover = onMouseHover
     }
 }

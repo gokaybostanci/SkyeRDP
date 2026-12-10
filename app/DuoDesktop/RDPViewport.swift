@@ -6,6 +6,9 @@ struct RDPViewport {
     var canvas = CGSize(width: 1920, height: 1080)
     var zoom: CGFloat = 1
     var pan = CGPoint.zero
+    /// The point of the picture under the fingers when a pinch began, as fractions of its width and height. Kept
+    /// for the whole pinch, so that point stays under the fingers: zooming near an edge zooms that edge.
+    var pinchFocus: CGPoint?
 
     func frame(in bounds: CGSize, scale: CGFloat) -> CGRect {
         PictureFit.zoomed(canvasWidth: Int(canvas.width), canvasHeight: Int(canvas.height),
@@ -26,12 +29,19 @@ struct RDPViewport {
     mutating func magnify(by factor: CGFloat, at anchor: CGPoint, in bounds: CGSize, scale: CGFloat) {
         guard factor.isFinite, factor > 0 else { return }
         let old = frame(in: bounds, scale: scale)
+        guard old.width > 0, old.height > 0 else { return }
+        // The focus is set once per pinch: worked out again each step from a frame already stopped at the edges,
+        // it would creep to the middle while the zoom is still small.
+        let focus = pinchFocus ?? CGPoint(x: min(1, max(0, (anchor.x - old.minX) / old.width)),
+                                          y: min(1, max(0, (anchor.y - old.minY) / old.height)))
+        pinchFocus = focus
         zoom = min(4, max(1, zoom * factor))
-        let next = frame(in: bounds, scale: scale)
-        if old.width > 0, old.height > 0 {
-            pan.x += anchor.x - (next.minX + (anchor.x - old.minX) / old.width * next.width)
-            pan.y += anchor.y - (next.minY + (anchor.y - old.minY) / old.height * next.height)
-        }
+        let fit = PictureFit.frame(canvasWidth: Int(canvas.width), canvasHeight: Int(canvas.height),
+                                   in: bounds, screenScale: scale)
+        let w = fit.width * zoom, h = fit.height * zoom
+        // The pan that puts the focus under the fingers (`PictureFit.zoomed` places the picture at the centre + pan).
+        pan = CGPoint(x: anchor.x - focus.x * w - (bounds.width - w) / 2,
+                      y: anchor.y - focus.y * h - (bounds.height - h) / 2)
         constrain(in: bounds, scale: scale)
     }
 }

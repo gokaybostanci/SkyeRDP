@@ -293,6 +293,7 @@ struct RemoteDesktopScreen: View {
                 TrackpadView(engine: parts.trackpad, longPressRightClick: true,
                              ignoresIndirectPointer: nativeMouse.connected,
                              onMouseHover: { nativeMouse.overDesktop = $0 },
+                             onPinchBegan: { picture.viewport.pinchFocus = nil },
                              onPinch: { factor, anchor in
                                  scrollMode = false
                                  picture.beginManualViewport()
@@ -396,10 +397,20 @@ struct RemoteDesktopScreen: View {
                 .padding(clear)
             }
             .background {
-                MacTypingField(up: up, state: parts.keyboard, pinned: false, macKeysBar: false, keyboardType: .default)
+                MacTypingField(up: up, state: parts.keyboard, pinned: false, macKeysBar: true,
+                               barKeys: Self.keyboardBarKeys, keyboardType: .default)
                     .frame(width: 1, height: 1)
             }
     }
+
+    /// The PC keys in a row above the system keyboard, so they are at hand while typing (it scrolls sideways where
+    /// the screen is narrow; the Duo shows most at once). Ctrl Alt Del stays under Special Keys.
+    static let keyboardBarKeys: [MacKey] = [
+        MacKeyboardLayout.escape, MacKeyboardLayout.tab, MacKeyboardLayout.controlKey, MacKeyboardLayout.optionKey,
+        MacKeyboardLayout.commandKey, MacKeyboardLayout.shiftKey, MacKeyboardLayout.left, MacKeyboardLayout.up,
+        MacKeyboardLayout.down, MacKeyboardLayout.right, SpecialKeysLayout.forwardDelete, SpecialKeysLayout.home,
+        SpecialKeysLayout.end, SpecialKeysLayout.pageUp, SpecialKeysLayout.pageDown,
+    ] + MacKeyboardLayout.functionKeys
 
     private var specialKeys: some View {
         VStack(spacing: 10) {

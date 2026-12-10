@@ -110,7 +110,7 @@ final class RDPGestures: NSObject, UIGestureRecognizerDelegate {
 
     @objc private func pinched(_ r: UIPinchGestureRecognizer) {
         guard let p = picture else { return }
-        if r.state == .began { p.beginManualViewport(); lastZoom = r.scale }
+        if r.state == .began { p.beginManualViewport(); p.viewport.pinchFocus = nil; lastZoom = r.scale }
         let anchor = r.location(in: p)
         p.viewport.magnify(by: r.scale / max(0.01, lastZoom), at: anchor, in: p.bounds.size, scale: p.screenScale)
         lastZoom = r.scale

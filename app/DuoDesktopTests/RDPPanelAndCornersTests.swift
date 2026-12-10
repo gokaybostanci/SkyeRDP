@@ -47,5 +47,22 @@ final class RDPPanelAndCornersTests: XCTestCase {
         let small = CGSize(width: 200, height: 400)
         XCTAssertEqual(RDPResizePlan.steps(for: small, scaleOnly: true), [CGSize(width: 202, height: 400), small])
     }
+
+    func testPinchNearAnEdgeZoomsThatEdge() {
+        var v = RDPViewport()
+        v.canvas = CGSize(width: 1920, height: 1080)
+        let bounds = CGSize(width: 960, height: 540)   // the picture fits exactly: no room to pan at 1x
+        let anchor = CGPoint(x: 900, y: 500)           // near the bottom-right corner
+        for _ in 0..<12 { v.magnify(by: 1.08, at: anchor, in: bounds, scale: 1) }
+        XCTAssertGreaterThan(v.zoom, 2)
+        // The desktop point first under the fingers (1800, 1000) is still there, not pulled to the middle.
+        let p = v.point(anchor, in: bounds, scale: 1)
+        XCTAssertEqual(Double(p?.0 ?? 0), 1800, accuracy: 6)
+        XCTAssertEqual(Double(p?.1 ?? 0), 1000, accuracy: 6)
+        // A new pinch starts from where its own fingers are.
+        v.pinchFocus = nil
+        v.magnify(by: 1.05, at: CGPoint(x: 100, y: 100), in: bounds, scale: 1)
+        XCTAssertNotNil(v.pinchFocus)
+    }
 }
 #endif
