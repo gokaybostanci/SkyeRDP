@@ -142,14 +142,15 @@ final class RemoteDesktopKeyboardTests: XCTestCase {
         let field = try XCTUnwrap(fields.first)
         XCTAssertTrue(field.isFirstResponder, "it holds the keyboard up at the prompt")
         XCTAssertNil(field.inputView, "the system keyboard (Duo Desktop's keyboard on the Duo), as a Mac's")
-        XCTAssertEqual(field.inputAccessoryView?.frame.height ?? 0, 0, "no row above it, as a Mac's upright")
+        XCTAssertEqual(field.inputAccessoryView?.frame.height ?? 0, MacKeysBar.height,
+                       "the PC keys row above it (Esc, Ctrl, Alt, Win, arrows, F-keys), unlike a Mac's upright")
+        XCTAssertEqual(field.barKeys, RemoteDesktopScreen.keyboardBarKeys)
 
         // The Mac session's upright field (`SessionScreen`: pinned, no Mac keys row, not click-only) is set up the same.
         let mac = MacTypingView(frame: .zero)
         mac.showsMacKeysBar = false
         mac.state = SessionParts(sink: RDPInput()).keyboard
         XCTAssertEqual(mac.inputView == nil, field.inputView == nil)
-        XCTAssertEqual(mac.inputAccessoryView?.frame.height, field.inputAccessoryView?.frame.height)
         XCTAssertEqual(field.keyboardType, .default, "RDP must allow Turkish and other installed Unicode keyboards")
         XCTAssertEqual(mac.autocorrectionType, field.autocorrectionType)
 
