@@ -90,6 +90,13 @@ static BOOL pre_connect(freerdp* instance) {
     if (providerStatus != 0) return FALSE;
     if (PubSub_SubscribeChannelConnected(c->pubSub, connected) < 0) return FALSE;
     if (PubSub_SubscribeChannelDisconnected(c->pubSub, disconnected) < 0) return FALSE;
+    return TRUE;
+}
+
+// FreeRDP 3 makes the channel list anew after PreConnect and fills it only here: channels loaded in PreConnect are
+// thrown away, and then neither the clipboard nor display control (live resizing) ever opens.
+static BOOL load_channels(freerdp* instance) {
+    rdpContext* c = instance->context;
     return freerdp_client_load_addins(c->channels, c->settings);
 }
 
@@ -98,6 +105,7 @@ void duo_display_install(freerdp* instance) {
     instance->ContextNew = context_new;
     instance->ContextFree = context_free;
     instance->PreConnect = pre_connect;
+    instance->LoadChannels = load_channels;
 }
 
 int duo_display_resize(rdpContext* context, UINT32 width, UINT32 height,
