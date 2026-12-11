@@ -5,20 +5,35 @@
 #include <winpr/user.h>
 
 #define DUO_CLIP_MAX (2U * 1024U * 1024U)
+/// A picture (CF_DIB: a BITMAPINFOHEADER and its pixels) may be larger: a 4K screenshot is about 33 MB.
+#define DUO_CLIP_IMAGE_MAX (40U * 1024U * 1024U)
 struct DuoClipboard {
     pthread_mutex_t mutex;
     CliprdrClientContext* channel;
-    BOOL ready, awaitingAck, requesting, remoteHasText;
+    BOOL ready, awaitingAck, requesting;
+    /// What the PC's clipboard holds that the phone can take: CF_UNICODETEXT (preferred) or CF_DIB; 0 for neither.
+    UINT32 remoteFormat, requestedFormat;
     BYTE *pending, *active, *received;
     UINT32 pendingLength, activeLength, receivedLength;
+    /// The format of each held item: CF_UNICODETEXT or CF_DIB.
+    UINT32 pendingFormat, activeFormat, receivedFormat;
     UINT64 pendingToken, activeToken, ackToken, remoteVersion, requestedVersion;
 };
 
+static BOOL valid(UINT32 format, const BYTE* bytes, UINT32 length) {
+    if (!bytes) return FALSE;
+    if (format == CF_UNICODETEXT)
+        return length >= 2 && length <= DUO_CLIP_MAX && length % 2 == 0;
+    if (format == CF_DIB) return length >= 40 && length <= DUO_CLIP_IMAGE_MAX;
+    return FALSE;
+}
+
 static UINT request_remote(DuoClipboard* c) {
-    if (!c->remoteHasText || c->requesting) return 0;
+    if (!c->remoteFormat || c->requesting) return 0;
     CLIPRDR_FORMAT_DATA_REQUEST request = {0};
     request.common.msgType = CB_FORMAT_DATA_REQUEST;
-    request.requestedFormatId = CF_UNICODETEXT;
+    request.requestedFormatId = c->remoteFormat;
+    c->requestedFormat = c->remoteFormat;
     c->requesting = TRUE;
     c->requestedVersion = c->remoteVersion;
     UINT rc = c->channel->ClientFormatDataRequest(c->channel, &request);
@@ -53,9 +68,11 @@ static UINT server_caps(CliprdrClientContext* channel, const CLIPRDR_CAPABILITIE
 
 static UINT server_list(CliprdrClientContext* channel, const CLIPRDR_FORMAT_LIST* list) {
     DuoClipboard* c = channel->custom;
-    BOOL text = FALSE;
-    for (UINT32 i = 0; list->formats && i < list->numFormats; ++i)
+    BOOL text = FALSE, image = FALSE;
+    for (UINT32 i = 0; list->formats && i < list->numFormats; ++i) {
         if (list->formats[i].formatId == CF_UNICODETEXT) text = TRUE;
+        if (list->formats[i].formatId == CF_DIB) image = TRUE;
+    }
     CLIPRDR_FORMAT_LIST_RESPONSE response = {0};
     response.common.msgType = CB_FORMAT_LIST_RESPONSE;
     response.common.msgFlags = CB_RESPONSE_OK;
@@ -63,7 +80,8 @@ static UINT server_list(CliprdrClientContext* channel, const CLIPRDR_FORMAT_LIST
     if (rc) return rc;
     pthread_mutex_lock(&c->mutex);
     c->remoteVersion++;
-    c->remoteHasText = text;
+    // Text when there is any (a spreadsheet's cells come with a picture of them too), else a picture.
+    c->remoteFormat = text ? CF_UNICODETEXT : image ? CF_DIB : 0;
     free(c->received); c->received = NULL; c->receivedLength = 0;
     rc = request_remote(c);
     pthread_mutex_unlock(&c->mutex);
@@ -73,15 +91,15 @@ static UINT server_list(CliprdrClientContext* channel, const CLIPRDR_FORMAT_LIST
 static UINT server_data(CliprdrClientContext* channel, const CLIPRDR_FORMAT_DATA_RESPONSE* response) {
     DuoClipboard* c = channel->custom;
     pthread_mutex_lock(&c->mutex);
-    if (c->requesting && c->requestedVersion == c->remoteVersion && c->remoteHasText &&
-        (response->common.msgFlags & CB_RESPONSE_OK) && response->requestedFormatData &&
-        response->common.dataLen >= 2 && response->common.dataLen <= DUO_CLIP_MAX &&
-        response->common.dataLen % 2 == 0) {
+    if (c->requesting && c->requestedVersion == c->remoteVersion && c->remoteFormat &&
+        (response->common.msgFlags & CB_RESPONSE_OK) &&
+        valid(c->requestedFormat, response->requestedFormatData, response->common.dataLen)) {
         BYTE* copy = malloc(response->common.dataLen);
         if (copy) {
             memcpy(copy, response->requestedFormatData, response->common.dataLen);
             free(c->received); c->received = copy;
             c->receivedLength = response->common.dataLen;
+            c->receivedFormat = c->requestedFormat;
         }
     }
     BOOL stale = c->requestedVersion != c->remoteVersion;
@@ -97,7 +115,7 @@ static UINT server_request(CliprdrClientContext* channel, const CLIPRDR_FORMAT_D
     response.common.msgType = CB_FORMAT_DATA_RESPONSE;
     response.common.msgFlags = CB_RESPONSE_FAIL;
     pthread_mutex_lock(&c->mutex);
-    if (request->requestedFormatId == CF_UNICODETEXT && c->active) {
+    if (c->active && request->requestedFormatId == c->activeFormat) {
         response.common.msgFlags = CB_RESPONSE_OK;
         response.common.dataLen = c->activeLength;
         response.requestedFormatData = c->active;
@@ -140,7 +158,7 @@ void duo_clipboard_disconnect(DuoClipboard* c) {
     if (!c) return;
     pthread_mutex_lock(&c->mutex);
     c->channel = NULL; c->ready = FALSE; c->requesting = FALSE; c->awaitingAck = FALSE;
-    c->remoteHasText = FALSE; c->ackToken = 0;
+    c->remoteFormat = 0; c->ackToken = 0;
     free(c->active); c->active = NULL; c->activeLength = 0;
     free(c->pending); c->pending = NULL; c->pendingLength = 0;
     free(c->received); c->received = NULL; c->receivedLength = 0;
@@ -154,16 +172,21 @@ void duo_clipboard_free(DuoClipboard* c) {
     free(c);
 }
 
-int duo_clipboard_offer(DuoClipboard* c, const BYTE* bytes, UINT32 length, UINT64 token) {
-    if (!c || !bytes || length < 2 || length > DUO_CLIP_MAX || length % 2 ||
-        bytes[length - 1] != 0 || bytes[length - 2] != 0) return 0;
+int duo_clipboard_offer_format(DuoClipboard* c, const BYTE* bytes, UINT32 length, UINT32 format, UINT64 token) {
+    if (!c || !valid(format, bytes, length)) return 0;
+    if (format == CF_UNICODETEXT && (bytes[length - 1] != 0 || bytes[length - 2] != 0)) return 0;
     BYTE* copy = malloc(length);
     if (!copy) return 0;
     memcpy(copy, bytes, length);
     pthread_mutex_lock(&c->mutex);
     free(c->pending); c->pending = copy; c->pendingLength = length; c->pendingToken = token;
+    c->pendingFormat = format;
     pthread_mutex_unlock(&c->mutex);
     return 1;
+}
+
+int duo_clipboard_offer(DuoClipboard* c, const BYTE* bytes, UINT32 length, UINT64 token) {
+    return duo_clipboard_offer_format(c, bytes, length, CF_UNICODETEXT, token);
 }
 
 void duo_clipboard_pump(DuoClipboard* c) {
@@ -171,8 +194,9 @@ void duo_clipboard_pump(DuoClipboard* c) {
     pthread_mutex_lock(&c->mutex);
     if (c->ready && c->channel && c->pending && !c->awaitingAck) {
         free(c->active); c->active = c->pending; c->activeLength = c->pendingLength;
-        c->activeToken = c->pendingToken; c->pending = NULL; c->pendingLength = 0;
-        CLIPRDR_FORMAT format = {0}; format.formatId = CF_UNICODETEXT;
+        c->activeToken = c->pendingToken; c->activeFormat = c->pendingFormat;
+        c->pending = NULL; c->pendingLength = 0;
+        CLIPRDR_FORMAT format = {0}; format.formatId = c->activeFormat;
         CLIPRDR_FORMAT_LIST list = {0};
         list.common.msgType = CB_FORMAT_LIST; list.numFormats = 1; list.formats = &format;
         c->awaitingAck = TRUE;
@@ -181,12 +205,20 @@ void duo_clipboard_pump(DuoClipboard* c) {
     pthread_mutex_unlock(&c->mutex);
 }
 
-BYTE* duo_clipboard_take_remote(DuoClipboard* c, UINT32* length) {
+BYTE* duo_clipboard_take_remote_format(DuoClipboard* c, UINT32* length, UINT32* format) {
     if (!c || !length) return NULL;
     pthread_mutex_lock(&c->mutex);
     BYTE* data = c->received; *length = c->receivedLength;
+    if (format) *format = c->receivedFormat;
     c->received = NULL; c->receivedLength = 0;
     pthread_mutex_unlock(&c->mutex);
+    return data;
+}
+
+BYTE* duo_clipboard_take_remote(DuoClipboard* c, UINT32* length) {
+    UINT32 format = 0;
+    BYTE* data = duo_clipboard_take_remote_format(c, length, &format);
+    if (data && format != CF_UNICODETEXT) { free(data); *length = 0; return NULL; }
     return data;
 }
 UINT64 duo_clipboard_take_ack(DuoClipboard* c) {

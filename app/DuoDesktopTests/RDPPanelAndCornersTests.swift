@@ -103,5 +103,27 @@ final class RDPPanelAndCornersTests: XCTestCase {
         XCTAssertFalse(model.isOn(ctrl))
         model.releaseAll()
     }
+
+    func testClipboardPictureRoundTripsAsWindowsDIB() throws {
+        // A 3 x 2 picture: red top row, blue bottom row.
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true; f.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 3, height: 2), format: f).image { ctx in
+            UIColor.red.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 3, height: 1))
+            UIColor.blue.setFill(); ctx.fill(CGRect(x: 0, y: 1, width: 3, height: 1))
+        }
+        let dib = try XCTUnwrap(RDPClipboardImage.encode(image))
+        XCTAssertEqual(dib.count, 40 + 3 * 2 * 4)
+        let b = [UInt8](dib)
+        XCTAssertEqual(b[0], 40); XCTAssertEqual(b[4], 3); XCTAssertEqual(b[8], 2); XCTAssertEqual(b[14], 32)
+        // Bottom row first, B G R A: the first pixel is blue.
+        XCTAssertEqual(Array(b[40..<43]), [255, 0, 0])
+        let back = try XCTUnwrap(RDPClipboardImage.decode(dib))
+        XCTAssertEqual(back.cgImage?.width, 3); XCTAssertEqual(back.cgImage?.height, 2)
+        // A top-down 24-bit DIB from Windows decodes too; junk does not.
+        var td = Data([40, 0, 0, 0, 1, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 1, 0, 24, 0] + [UInt8](repeating: 0, count: 24))
+        td.append(contentsOf: [0, 255, 0, 0])
+        XCTAssertNotNil(RDPClipboardImage.decode(td))
+        XCTAssertNil(RDPClipboardImage.decode(Data([1, 2, 3])))
+    }
 }
 #endif

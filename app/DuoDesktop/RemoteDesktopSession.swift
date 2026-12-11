@@ -9,6 +9,7 @@ import CoreMedia
 import CoreVideo
 import FreeRDP
 import Foundation
+import UIKit
 
 final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
     enum State: Equatable {
@@ -67,17 +68,27 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
     /// Display resizing is not offered by this PC (or it refused), so a new scale needs a reconnect.
     var onResizeUnavailable: () -> Void = {}
     var onClipboardText: (String) -> Void = { _ in }
+    /// A picture copied on the PC (decoded from its CF_DIB).
+    var onClipboardImage: (UIImage) -> Void = { _ in }
     var onClipboardAcknowledged: (UInt64) -> Void = { _ in }
     var onClipboardAvailable: (Bool) -> Void = { _ in }
     private var clipboardWasAvailable = false
 
-    func offerClipboard(_ text: String, token: UInt64) -> Bool {
-        guard let data = RDPClipboardText.encode(text) else { return false }
+    func offerClipboard(_ text: String, token: UInt64) -> Bool { offerClipboard(.text(text), token: token) }
+
+    /// Puts text or a picture on the PC's clipboard (CF_UNICODETEXT or CF_DIB).
+    func offerClipboard(_ item: RDPClipItem, token: UInt64) -> Bool {
+        let data: Data?, format: UInt32
+        switch item {
+        case let .text(text): data = RDPClipboardText.encode(text); format = 13
+        case let .image(image): data = RDPClipboardImage.encode(image); format = 8
+        }
+        guard let data else { return false }
         return lock.withLock {
             guard live, !stopping, let context = instance?.pointee.context else { return false }
             return data.withUnsafeBytes { bytes in
-                duo_clipboard_offer(duo_context_clipboard(context), bytes.bindMemory(to: UInt8.self).baseAddress,
-                                    UInt32(data.count), token) == 1
+                duo_clipboard_offer_format(duo_context_clipboard(context), bytes.bindMemory(to: UInt8.self).baseAddress,
+                                           UInt32(data.count), format, token) == 1
             }
         }
     }
@@ -90,11 +101,19 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
             clipboardWasAvailable = available
             DispatchQueue.main.async { self.onClipboardAvailable(available) }
         }
-        var length: UInt32 = 0
-        if let bytes = duo_clipboard_take_remote(clipboard, &length) {
-            let text = RDPClipboardText.decode(Data(bytes: bytes, count: Int(length)))
+        var length: UInt32 = 0, format: UInt32 = 0
+        if let bytes = duo_clipboard_take_remote_format(clipboard, &length, &format) {
+            let data = Data(bytes: bytes, count: Int(length))
             duo_clipboard_release(bytes)
-            if let text { DispatchQueue.main.async { self.onClipboardText(text) } }
+            if format == 8 {
+                // Decoded off the session thread and the main thread both.
+                DispatchQueue.global(qos: .userInitiated).async {
+                    guard let image = RDPClipboardImage.decode(data) else { return }
+                    DispatchQueue.main.async { self.onClipboardImage(image) }
+                }
+            } else if let text = RDPClipboardText.decode(data) {
+                DispatchQueue.main.async { self.onClipboardText(text) }
+            }
         }
         let token = duo_clipboard_take_ack(clipboard)
         if token != 0 { DispatchQueue.main.async { self.onClipboardAcknowledged(token) } }

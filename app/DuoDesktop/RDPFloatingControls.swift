@@ -20,7 +20,7 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
         case .pcKeyboard: "PC Keyboard"
         case .pointer: "Touch / Trackpad"
         case .scroll: "Scroll Mode"
-        case .paste: "Paste from iPhone"
+        case .paste: "Send iPhone Clipboard"
         case .more: "Quick Settings"
         }
     }
@@ -44,7 +44,8 @@ struct RDPFloatingControls<Extra: View>: View {
     @Binding var directTouch: Bool
     @Binding var scroll: Bool
     let clipboardReady: Bool
-    let paste: (String) -> Void
+    /// Sends what the phone's clipboard holds (text or a picture) to the PC's clipboard.
+    let sendClipboard: () -> Void
     let fit: () -> Void
     let back: () -> Void
     let release: () -> Void
@@ -55,7 +56,6 @@ struct RDPFloatingControls<Extra: View>: View {
     @AppStorage("rdp.panel.open") private var open = false
     @AppStorage("rdp.panel.pinned") private var pinnedRaw = RDPPanelItem.defaultPinned
     @GestureState private var translation = CGSize.zero
-    @State private var showingPaste = false
     @State private var showingKeys = false
 
     private var pinned: Set<RDPPanelItem> { RDPPanelItem.pinned(pinnedRaw) }
@@ -122,19 +122,11 @@ struct RDPFloatingControls<Extra: View>: View {
                 release(); directTouch = false; scroll.toggle()
             }
         case .paste:
-            control("doc.on.clipboard", label: "Paste from iPhone", id: "rdpPaste", active: showingPaste) {
-                release(); showingPaste = true
+            // One tap: the phone's text or picture goes to the PC's clipboard, to paste there (Ctrl+V, right-click).
+            control("doc.on.clipboard", label: "Send iPhone Clipboard to PC", id: "rdpPaste") {
+                release(); sendClipboard()
             }
             .disabled(!clipboardReady)
-            .popover(isPresented: $showingPaste) {
-                VStack(spacing: 10) {
-                    Text("Paste text to PC").font(.headline)
-                    PasteControl { text in showingPaste = false; paste(text) }
-                        .frame(width: 160, height: 44)
-                    Text("Text copied on the PC is also available on this iPhone.")
-                        .font(.caption).foregroundStyle(.secondary).frame(maxWidth: 220)
-                }.padding().presentationCompactAdaptation(.popover)
-            }
         case .more:
             Menu {
                 Button("Fit Screen", systemImage: "arrow.down.right.and.arrow.up.left", action: fit)

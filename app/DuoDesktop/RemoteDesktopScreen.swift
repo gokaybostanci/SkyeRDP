@@ -92,8 +92,13 @@ struct RemoteDesktopScreen: View {
     @State private var clipboardReady = false
     @State private var clipboardToken: UInt64 = 0
     @State private var pendingPaste: UInt64?
+    @State private var pendingClipboardSend: UInt64?
+    @State private var pendingClipboardKind = "Text"
     @State private var clipboardNotice: String?
-    @AppStorage("rdp.clipboard.autoSend") private var autoClipboard = true
+    /// Off by default: the PC keeps its own clipboard until the clipboard button sends the phone's.
+    @AppStorage("rdp.clipboard.autoSend.v2") private var autoClipboard = false
+    /// A short note over the desktop ("Sent to PC clipboard", "Picture copied from PC").
+    @State private var clipToast: String?
     @State private var more = false
     @State private var typing = true
     @State private var wideTyping = false
@@ -334,6 +339,19 @@ struct RemoteDesktopScreen: View {
                     .accessibilityValue("Zoom \(Int(displayedZoom * 100)) percent")
             }
             if !live { panel }
+            if let clipToast {
+                VStack {
+                    Text(clipToast)
+                        .font(.callout.weight(.medium))
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.top, max(clear.top, 12))
+                        .accessibilityIdentifier("rdpClipToast")
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
         }
         .clipped()
     }
@@ -447,7 +465,7 @@ struct RemoteDesktopScreen: View {
     private func controlsOverlay(up: Binding<Bool>, inner: CGSize, clear: EdgeInsets) -> some View {
                 RDPFloatingControls(size: inner, keyboard: up, pcKeyboard: $pcKeyboard, directTouch: $directTouch, scroll: $scrollMode,
                                     clipboardReady: clipboardReady || SimulatorSwitches.rdpDemo,
-                                    paste: { sendClipboard($0, paste: true) }, fit: { picture.resetViewport() },
+                                    sendClipboard: sendPhoneClipboard, fit: { picture.resetViewport() },
                                     back: goBack, release: { controls.releaseAll() }, extra: {
                     Toggle("Sync iPhone Copies Automatically", isOn: $autoClipboard)
                     Picker("Resolution", selection: Binding(get: { current.rdpSize ?? .default },
@@ -500,6 +518,39 @@ struct RemoteDesktopScreen: View {
         guard live, clipboardReady, AppAccess.isOpen,
               let text = phoneClipboard.changedText(automatic: autoClipboard) else { return }
         sendClipboard(text, paste: false)
+    }
+
+    /// The clipboard button: whatever the phone holds (a picture, else text) onto the PC's clipboard.
+    private func sendPhoneClipboard() {
+        guard live else { return }
+        guard let item = phoneClipboard.current() else {
+            showToast("The iPhone clipboard is empty.")
+            return
+        }
+        clipboardToken &+= 1
+        let token = clipboardToken
+        pendingClipboardSend = token
+        let kind: String
+        if case .image = item { kind = "Picture" } else { kind = "Text" }
+        guard session?.offerClipboard(item, token: token) == true else {
+            pendingClipboardSend = nil
+            showToast("\(kind) could not be sent (too large, or the PC's clipboard is off).")
+            return
+        }
+        pendingClipboardKind = kind
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+            if pendingClipboardSend == token {
+                pendingClipboardSend = nil
+                clipboardNotice = "The PC did not take the clipboard. Check that clipboard redirection is allowed on Windows."
+            }
+        }
+    }
+
+    private func showToast(_ text: String) {
+        withAnimation { clipToast = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+            if clipToast == text { withAnimation { clipToast = nil } }
+        }
     }
 
     private func sendClipboard(_ text: String, paste: Bool) {
@@ -707,8 +758,19 @@ struct RemoteDesktopScreen: View {
             guard let s, session === s, live, AppAccess.isOpen else { return }
             phoneClipboard.receive(text)
         }
+        s.onClipboardImage = { [weak s] image in
+            guard let s, session === s, live, AppAccess.isOpen else { return }
+            phoneClipboard.receive(image: image)
+            showToast("Picture copied from the PC: paste it anywhere on the iPhone.")
+        }
         s.onClipboardAcknowledged = { [weak s] token in
-            guard let s, session === s, live, pendingPaste == token, AppAccess.isOpen else { return }
+            guard let s, session === s, live else { return }
+            if pendingClipboardSend == token {
+                pendingClipboardSend = nil
+                showToast("\(pendingClipboardKind) is on the PC's clipboard: paste it there.")
+                return
+            }
+            guard pendingPaste == token, AppAccess.isOpen else { return }
             pendingPaste = nil
             parts.keyboard.engine.sendShortcut(.paste)
         }
