@@ -238,7 +238,10 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_SupportGraphicsPipeline, false)
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_RemoteFxCodec, true)
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_FastPathOutput, true)
-        ok = ok && freerdp_settings_set_uint32(settings, FreeRDP_KeyboardLayout, 0x409)
+        // The layout Windows gives the session: Turkish Q when the PC keyboard is set to it (its keys send scan
+        // codes, so Windows' layout makes Ğ Ü Ş İ Ö Ç), else US.
+        let turkish = (UserDefaults.standard.string(forKey: "rdp.pcKeyboard.layout") ?? "turkish") == "turkish"
+        ok = ok && freerdp_settings_set_uint32(settings, FreeRDP_KeyboardLayout, turkish ? 0x41F : 0x409)
         // Text clipboard only; no drive or file redirection.
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_AudioPlayback, false)
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, true)

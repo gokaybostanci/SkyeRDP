@@ -99,6 +99,8 @@ struct RemoteDesktopScreen: View {
     @AppStorage("rdp.clipboard.autoSend.v2") private var autoClipboard = false
     /// A short note over the desktop ("Sent to PC clipboard", "Picture copied from PC").
     @State private var clipToast: String?
+    /// Keyboard up: zoom the picture on the pointer instead of squeezing the desktop above the keyboard.
+    @AppStorage("rdp.keyboard.zoom") private var zoomTyping = false
     @State private var more = false
     @State private var typing = true
     @State private var wideTyping = false
@@ -168,9 +170,11 @@ struct RemoteDesktopScreen: View {
             .onChange(of: typingUp) { _, up in
                 // A keyboard up: Windows keeps its size and the picture zooms in on the pointer (where the typing
                 // is), following it; keyboard down: the whole desktop again.
-                picture.zoomForKeyboard = up
-                if up { picture.gestures.cancel(); picture.follow = true } else { picture.resetViewport() }
-                if !up { scheduleResize() }
+                // Default: the desktop squeezes into the area above the keyboard (Windows is resized to it), all of
+                // it in view. With Zoom In While Typing on, Windows keeps its size and the picture zooms instead.
+                picture.zoomForKeyboard = up && zoomTyping
+                if up && zoomTyping { picture.gestures.cancel(); picture.follow = true } else { picture.resetViewport() }
+                scheduleResize()
             }
             .onChange(of: pcKeyboard) { _, on in
                 if on { typing = false; wideTyping = false } else { pcKeys.releaseAll() }
@@ -364,7 +368,7 @@ struct RemoteDesktopScreen: View {
         guard live else { return }
         // With the keyboard up the desktop keeps its size (the picture zooms instead), so Windows does not
         // rearrange every time the keyboard comes and goes.
-        guard (SimulatorSwitches.keyboardInset ?? keyboardInset) == 0, !pcKeyboard else { return }
+        guard !zoomTyping || ((SimulatorSwitches.keyboardInset ?? keyboardInset) == 0 && !pcKeyboard) else { return }
         let requested: CGSize
         if current.rdpSize == .automatic {
             guard let size = RDPAutoResolution.pixels(for: picture.bounds.size, scale: picture.screenScale) else { return }
@@ -464,7 +468,7 @@ struct RemoteDesktopScreen: View {
 
     private func controlsOverlay(up: Binding<Bool>, inner: CGSize, clear: EdgeInsets) -> some View {
                 RDPFloatingControls(size: inner, keyboard: up, pcKeyboard: $pcKeyboard, directTouch: $directTouch, scroll: $scrollMode,
-                                    clipboardReady: clipboardReady || SimulatorSwitches.rdpDemo,
+                                    clipboardReady: true,
                                     sendClipboard: sendPhoneClipboard, fit: { picture.resetViewport() },
                                     back: goBack, release: { controls.releaseAll() }, extra: {
                     Toggle("Sync iPhone Copies Automatically", isOn: $autoClipboard)
@@ -477,6 +481,7 @@ struct RemoteDesktopScreen: View {
                         ForEach(RDPScreen.TextSize.allCases) { Text($0.label).tag($0) }
                     }
                     Toggle("Keep Clear of Screen Corners", isOn: $keepClear)
+                    Toggle("Zoom In While Typing", isOn: $zoomTyping)
                     if !resizeStatus.isEmpty { Text(resizeStatus) }
                     Button("Key Shortcuts…", systemImage: "command") { editShortcuts = true }
                     Button("Touch Help") { help = true }
@@ -523,6 +528,10 @@ struct RemoteDesktopScreen: View {
     /// The clipboard button: whatever the phone holds (a picture, else text) onto the PC's clipboard.
     private func sendPhoneClipboard() {
         guard live else { return }
+        guard clipboardReady else {
+            showToast("The PC's clipboard is not available. Allow clipboard redirection on Windows.")
+            return
+        }
         guard let item = phoneClipboard.current() else {
             showToast("The iPhone clipboard is empty.")
             return
