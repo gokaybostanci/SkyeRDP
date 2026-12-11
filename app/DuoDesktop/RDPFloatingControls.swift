@@ -131,6 +131,8 @@ struct RDPFloatingControls<Extra: View>: View {
             Menu {
                 Button("Fit Screen", systemImage: "arrow.down.right.and.arrow.up.left", action: fit)
                 Button("Move Controls to Other Side") { right.toggle() }
+                Button(pcKeyboard ? "Hide PC Keyboard" : "PC Keyboard (Tab, F-keys, Number Pad)",
+                       systemImage: "keyboard.badge.ellipsis") { release(); pcKeyboard.toggle() }
                 Button("Special Keys", systemImage: "command") { release(); showingKeys = true }
                 // Settings in their own submenu, so the menu stays short and Disconnect stays on screen sideways.
                 Menu("Settings", systemImage: "slider.horizontal.3") {

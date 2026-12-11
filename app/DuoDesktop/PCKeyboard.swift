@@ -219,11 +219,13 @@ struct PCKeyboardPanel: View {
     @ObservedObject var model: PCKeyboardModel
     let width: CGFloat
     let screenHeight: CGFloat
+    /// The person's own shortcuts (Tab ⏎ …), shown in the bar.
+    var shortcuts: AnyView? = nil
     let close: () -> Void
     @AppStorage("rdp.pcKeyboard.layout") private var layoutRaw = PCKeyboardLayout.standard.rawValue
     @AppStorage("rdp.pcKeyboard.view") private var viewRaw = PCKeyboardView.full.rawValue
 
-    static let barHeight: CGFloat = 36
+    static let barHeight: CGFloat = 46
     /// The keyboard's height for a key size: the bar and six rows.
     static func height(unit: CGFloat) -> CGFloat { barHeight + PCKeys.rows * unit + 12 }
     /// The key size for a width and the screen's height (never more than 44% of it, nor under 26 pt).
@@ -257,13 +259,20 @@ struct PCKeyboardPanel: View {
             Picker("View", selection: $viewRaw) {
                 ForEach(PCKeyboardView.allCases) { Text($0.label).tag($0.rawValue) }
             }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 360)
+            .pickerStyle(.menu)
             Picker("Layout", selection: $layoutRaw) {
                 ForEach(PCKeyboardLayout.allCases) { Text($0.label).tag($0.rawValue) }
             }
             .pickerStyle(.menu)
-            Spacer(minLength: 0)
+            if let shortcuts {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) { shortcuts }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("pcKeyboardShortcuts")
+            } else {
+                Spacer(minLength: 0)
+            }
             Button(action: close) { Image(systemName: "keyboard.chevron.compact.down") }
                 .accessibilityLabel("Hide PC Keyboard")
                 .accessibilityIdentifier("pcKeyboardClose")

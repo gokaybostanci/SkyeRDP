@@ -450,7 +450,8 @@ struct RemoteDesktopScreen: View {
                 .frame(width: visible.width, height: visible.height)
                 .overlay { controlsOverlay(up: up, inner: inner, clear: clear) }
             if pcHeight > 0 {
-                PCKeyboardPanel(model: pcKeys, width: size.width, screenHeight: size.height) { pcKeyboard = false }
+                PCKeyboardPanel(model: pcKeys, width: size.width, screenHeight: size.height,
+                                shortcuts: AnyView(KeySequenceButtons(engine: parts.keyboard.engine))) { pcKeyboard = false }
                     .padding(.bottom, pcBottom)
                     .background(KeyLook.panel)
                     .frame(height: pcHeight, alignment: .top)
@@ -483,6 +484,7 @@ struct RemoteDesktopScreen: View {
                     Toggle("Keep Clear of Screen Corners", isOn: $keepClear)
                     Toggle("Zoom In While Typing", isOn: $zoomTyping)
                     if !resizeStatus.isEmpty { Text(resizeStatus) }
+                    Text(clipboardReady ? "Clipboard: connected to the PC" : "Clipboard: not offered by the PC")
                     Button("Key Shortcuts…", systemImage: "command") { editShortcuts = true }
                     Button("Touch Help") { help = true }
                 }, extraKeys: AnyView(specialKeys))

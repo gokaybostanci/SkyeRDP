@@ -26,8 +26,9 @@ enum RDPClipboardText {
 /// bottom row first.
 enum RDPClipboardImage {
     static let maximumBytes = 40 * 1024 * 1024
-    /// Longest side sent: a larger picture is scaled down to it (a phone photo is 4032 pixels).
-    static let maximumSide: CGFloat = 4096
+    /// Longest side sent: a larger picture is scaled down to it. A phone photo is 4032 × 3024, which as a DIB
+    /// (4 bytes a pixel) is 48 MB: over the limit, and slow to hand to Windows. 2560 keeps it under 20 MB.
+    static let maximumSide: CGFloat = 2560
 
     static func encode(_ image: UIImage) -> Data? {
         guard var cg = image.cgImage ?? render(image) else { return nil }
