@@ -102,6 +102,11 @@ int duo_clipboard_protocol_checks(void) {
     UINT before = r.requests;
     channel.ServerFormatList(&channel, &list);
     if (r.requests != before + 1) failures |= 4096;
+    // Asked for again by the person (the Copy from PC button): one more request, on the next pump.
+    channel.ServerFormatDataResponse(&channel, &response);
+    if (!duo_clipboard_refetch(c)) failures |= 8192;
+    duo_clipboard_pump(c);
+    if (r.requests != before + 2) failures |= 8192;
     duo_clipboard_disconnect(c);
     if (duo_clipboard_available(c) || duo_clipboard_take_ack(c)) failures |= 256;
     duo_clipboard_free(c);

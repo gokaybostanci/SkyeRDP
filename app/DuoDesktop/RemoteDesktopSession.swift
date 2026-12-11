@@ -76,6 +76,15 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
 
     func offerClipboard(_ text: String, token: UInt64) -> Bool { offerClipboard(.text(text), token: token) }
 
+    /// Asks for the PC's clipboard again; it arrives through onClipboardText / onClipboardImage. False when the PC
+    /// has nothing on it the phone can take.
+    func fetchClipboard() -> Bool {
+        lock.withLock {
+            guard live, !stopping, let context = instance?.pointee.context else { return false }
+            return duo_clipboard_refetch(duo_context_clipboard(context)) == 1
+        }
+    }
+
     /// Puts text or a picture on the PC's clipboard (CF_UNICODETEXT or CF_DIB).
     func offerClipboard(_ item: RDPClipItem, token: UInt64) -> Bool {
         let data: Data?, format: UInt32

@@ -12,7 +12,7 @@ enum RDPPanelPlacement {
 /// The panel's buttons. Folded, the panel shows only the ones the person chose to keep out (`pinned`); a tap on the
 /// handle opens all of them.
 enum RDPPanelItem: String, CaseIterable, Identifiable {
-    case keyboard, pcKeyboard, pointer, scroll, paste, more
+    case keyboard, pcKeyboard, pointer, scroll, paste, copyPC, more
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -20,11 +20,35 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
         case .pcKeyboard: "PC Keyboard"
         case .pointer: "Touch / Trackpad"
         case .scroll: "Scroll Mode"
-        case .paste: "Send iPhone Clipboard"
+        case .paste: "iPhone → PC Clipboard"
+        case .copyPC: "PC → iPhone Clipboard"
         case .more: "Quick Settings"
         }
     }
-    static let defaultPinned = "keyboard,pcKeyboard,more"
+    /// What the button does, for the Panel Buttons list.
+    var detail: String {
+        switch self {
+        case .keyboard: "The iPhone keyboard, with your shortcuts above it."
+        case .pcKeyboard: "A full PC keyboard: F-keys, Tab, number pad."
+        case .pointer: "Switch between touching the screen and a trackpad."
+        case .scroll: "Drag with one finger to scroll."
+        case .paste: "Sends what you copied on the iPhone to the PC. Then paste on the PC."
+        case .copyPC: "Copies what is selected on the PC and brings it to the iPhone. Then paste in any app."
+        case .more: "Settings, special keys, disconnect."
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .keyboard: "keyboard"
+        case .pcKeyboard: "keyboard.badge.ellipsis"
+        case .pointer: "cursorarrow"
+        case .scroll: "arrow.up.and.down"
+        case .paste: "arrow.up.doc.on.clipboard"
+        case .copyPC: "arrow.down.doc"
+        case .more: "ellipsis"
+        }
+    }
+    static let defaultPinned = "keyboard,pcKeyboard,paste,copyPC,more"
     static func pinned(_ raw: String) -> Set<RDPPanelItem> {
         Set(raw.split(separator: ",").compactMap { RDPPanelItem(rawValue: String($0)) })
     }
@@ -37,6 +61,12 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
     }
 }
 
+/// One of the person's key shortcuts, as the panel shows it.
+struct RDPPanelShortcut: Identifiable {
+    let id: String
+    let title: String
+}
+
 struct RDPFloatingControls<Extra: View>: View {
     let size: CGSize
     @Binding var keyboard: Bool
@@ -46,6 +76,11 @@ struct RDPFloatingControls<Extra: View>: View {
     let clipboardReady: Bool
     /// Sends what the phone's clipboard holds (text or a picture) to the PC's clipboard.
     let sendClipboard: () -> Void
+    /// Copies the PC's selection and brings it to the phone's clipboard.
+    var copyFromPC: () -> Void = {}
+    /// The person's own key shortcuts (id, title), which can be put on the panel too.
+    var shortcuts: [RDPPanelShortcut] = []
+    var runShortcut: (String) -> Void = { _ in }
     let fit: () -> Void
     let back: () -> Void
     let release: () -> Void
@@ -54,16 +89,22 @@ struct RDPFloatingControls<Extra: View>: View {
     @AppStorage("rdp.panel.height") private var fraction = 0.5
     /// Folded by default: only the pinned buttons and the handle, faint, so the desktop stays in view.
     @AppStorage("rdp.panel.open") private var open = false
-    @AppStorage("rdp.panel.pinned") private var pinnedRaw = RDPPanelItem.defaultPinned
+    @AppStorage("rdp.panel.pinned.v2") private var pinnedRaw = RDPPanelItem.defaultPinned
+    /// Ids of the key shortcuts shown on the panel, comma-separated.
+    @AppStorage("rdp.panel.shortcuts") private var panelShortcutsRaw = ""
+    @State private var editingButtons = false
     @GestureState private var translation = CGSize.zero
     @State private var showingKeys = false
 
     private var pinned: Set<RDPPanelItem> { RDPPanelItem.pinned(pinnedRaw) }
+    private var panelShortcutIDs: Set<String> { Set(panelShortcutsRaw.split(separator: ",").map(String.init)) }
+    private var panelShortcuts: [RDPPanelShortcut] { shortcuts.filter { panelShortcutIDs.contains($0.id) } }
 
     var body: some View {
         let compact = size.height < 330
         let items = RDPPanelItem.shown(open: open, pinned: pinned)
-        let length = 32 + CGFloat(items.count) * 44 + 8
+        let keys = panelShortcuts
+        let length = 32 + CGFloat(items.count + keys.count) * 44 + 8
         let panel = compact ? CGSize(width: length, height: 52) : CGSize(width: 52, height: length)
         let centre = RDPPanelPlacement.centre(in: size, panel: panel, right: right, fraction: fraction)
         let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
@@ -85,8 +126,22 @@ struct RDPFloatingControls<Extra: View>: View {
                         fraction = Double(min(1, max(0, (centre.y + value.translation.height) / max(1, size.height))))
                     })
                 .accessibilityAction(named: "Move to other side") { right.toggle() }
-            ForEach(items) { item($0) }
+            // "…" stays last: the person's shortcuts go before it.
+            ForEach(items.filter { $0 != .more }) { item($0) }
+            ForEach(keys) { key in
+                Button { release(); runShortcut(key.id) } label: {
+                    Text(key.title).font(.system(size: 11, weight: .semibold)).lineLimit(2)
+                        .multilineTextAlignment(.center).minimumScaleFactor(0.6)
+                        .frame(width: 40, height: 40)
+                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Shortcut \(key.title)").accessibilityIdentifier("rdpPanelShortcut")
+            }
+            if items.contains(.more) { item(.more) }
         }
+        .sheet(isPresented: $editingButtons) { buttonsEditor }
         .padding(4)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.08)))
@@ -123,13 +178,20 @@ struct RDPFloatingControls<Extra: View>: View {
             }
         case .paste:
             // One tap: the phone's text or picture goes to the PC's clipboard, to paste there (Ctrl+V, right-click).
-            control("doc.on.clipboard", label: "Send iPhone Clipboard to PC", id: "rdpPaste") {
+            control(item.symbol, label: "Send iPhone Clipboard to PC", id: "rdpPaste", caption: "→ PC") {
                 release(); sendClipboard()
+            }
+            .disabled(!clipboardReady)
+        case .copyPC:
+            // One tap: the PC's selection is copied there and comes to the phone's clipboard.
+            control(item.symbol, label: "Copy from PC to iPhone", id: "rdpCopyFromPC", caption: "→ iPhone") {
+                release(); copyFromPC()
             }
             .disabled(!clipboardReady)
         case .more:
             Menu {
                 Button("Fit Screen", systemImage: "arrow.down.right.and.arrow.up.left", action: fit)
+                Button("Panel Buttons…", systemImage: "square.grid.2x2") { release(); editingButtons = true }
                 Button("Move Controls to Other Side") { right.toggle() }
                 Button(pcKeyboard ? "Hide PC Keyboard" : "PC Keyboard (Tab, F-keys, Number Pad)",
                        systemImage: "keyboard.badge.ellipsis") { release(); pcKeyboard.toggle() }
@@ -137,15 +199,6 @@ struct RDPFloatingControls<Extra: View>: View {
                 // Settings in their own submenu, so the menu stays short and Disconnect stays on screen sideways.
                 Menu("Settings", systemImage: "slider.horizontal.3") {
                     extra()
-                    Menu("Always Show") {
-                        ForEach(RDPPanelItem.allCases) { choice in
-                            Toggle(choice.label, isOn: Binding(get: { pinned.contains(choice) }, set: { on in
-                                var set = pinned
-                                if on { set.insert(choice) } else { set.remove(choice) }
-                                pinnedRaw = RDPPanelItem.raw(set)
-                            }))
-                        }
-                    }
                 }
                 Button("Disconnect", systemImage: "arrow.backward", action: back)
             } label: {
@@ -162,10 +215,60 @@ struct RDPFloatingControls<Extra: View>: View {
     // Supplied separately so the panel remains small when the system keyboard is hidden.
     var extraKeys: AnyView = AnyView(EmptyView())
 
-    private func control(_ symbol: String, label: String, id: String, active: Bool = false,
+    /// Which buttons stay on the folded panel, and which of the person's shortcuts sit there with them.
+    private var buttonsEditor: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(RDPPanelItem.allCases.filter { $0 != .more }) { choice in
+                        Toggle(isOn: Binding(get: { pinned.contains(choice) }, set: { on in
+                            var set = pinned
+                            if on { set.insert(choice) } else { set.remove(choice) }
+                            pinnedRaw = RDPPanelItem.raw(set.union([.more]))
+                        })) {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(choice.label)
+                                    Text(choice.detail).font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: { Image(systemName: choice.symbol) }
+                        }
+                    }
+                } header: { Text("Buttons") } footer: {
+                    Text("Buttons that are off are still there: tap the handle at the top of the panel to see all of them.")
+                }
+                Section {
+                    if shortcuts.isEmpty {
+                        Text("No shortcuts yet. Make one under Settings → Key Shortcuts.").foregroundStyle(.secondary)
+                    }
+                    ForEach(shortcuts) { s in
+                        Toggle(s.title, isOn: Binding(get: { panelShortcutIDs.contains(s.id) }, set: { on in
+                            var set = panelShortcutIDs
+                            if on { set.insert(s.id) } else { set.remove(s.id) }
+                            panelShortcutsRaw = set.sorted().joined(separator: ",")
+                        }))
+                    }
+                } header: { Text("My Shortcuts") } footer: {
+                    Text("A shortcut on the panel sends its keys with one tap, without opening a keyboard.")
+                }
+            }
+            .navigationTitle("Panel Buttons")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { editingButtons = false } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func control(_ symbol: String, label: String, id: String, active: Bool = false, caption: String? = nil,
                          action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 19, weight: .medium))
+            VStack(spacing: 1) {
+                Image(systemName: symbol).font(.system(size: caption == nil ? 19 : 16, weight: .medium))
+                // A word under the picture where two buttons would otherwise look alike (the two clipboard ones).
+                if let caption {
+                    Text(caption).font(.system(size: 8.5, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                }
+            }
                 .frame(width: 44, height: 44)
                 .background(active ? Color.accentColor.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
         }

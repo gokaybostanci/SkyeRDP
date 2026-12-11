@@ -99,6 +99,9 @@ struct RemoteDesktopScreen: View {
     @AppStorage("rdp.clipboard.autoSend.v2") private var autoClipboard = false
     /// A short note over the desktop ("Sent to PC clipboard", "Picture copied from PC").
     @State private var clipToast: String?
+    @AppStorage(KeySequences.storageKey) private var panelSequencesRaw = ""
+    /// Set by the Copy from PC button: until then, what arrives from the PC is announced.
+    @State private var announcePCCopyUntil = Date.distantPast
     /// Keyboard up: zoom the picture on the pointer instead of squeezing the desktop above the keyboard.
     @AppStorage("rdp.keyboard.zoom") private var zoomTyping = false
     @State private var more = false
@@ -470,7 +473,13 @@ struct RemoteDesktopScreen: View {
     private func controlsOverlay(up: Binding<Bool>, inner: CGSize, clear: EdgeInsets) -> some View {
                 RDPFloatingControls(size: inner, keyboard: up, pcKeyboard: $pcKeyboard, directTouch: $directTouch, scroll: $scrollMode,
                                     clipboardReady: true,
-                                    sendClipboard: sendPhoneClipboard, fit: { picture.resetViewport() },
+                                    sendClipboard: sendPhoneClipboard, copyFromPC: copyFromPC,
+                                    shortcuts: KeySequences.load(panelSequencesRaw).map { RDPPanelShortcut(id: $0.id.uuidString, title: $0.title) },
+                                    runShortcut: { id in
+                                        if let s = KeySequences.load(panelSequencesRaw).first(where: { $0.id.uuidString == id }) {
+                                            KeySequences.send(s, with: parts.keyboard.engine)
+                                        }
+                                    }, fit: { picture.resetViewport() },
                                     back: goBack, release: { controls.releaseAll() }, extra: {
                     Toggle("Sync iPhone Copies Automatically", isOn: $autoClipboard)
                     Picker("Resolution", selection: Binding(get: { current.rdpSize ?? .default },
@@ -553,6 +562,29 @@ struct RemoteDesktopScreen: View {
             if pendingClipboardSend == token {
                 pendingClipboardSend = nil
                 clipboardNotice = "The PC did not take the clipboard. Check that clipboard redirection is allowed on Windows."
+            }
+        }
+    }
+
+    /// The Copy from PC button: Ctrl+C on the PC (its selection is copied there), then its clipboard comes here.
+    private func copyFromPC() {
+        guard live else { return }
+        guard clipboardReady else {
+            showToast("The PC's clipboard is not available. Allow clipboard redirection on Windows.")
+            return
+        }
+        announcePCCopyUntil = Date().addingTimeInterval(4)
+        // Left Ctrl 1D, C 2E.
+        controls.input.sendScan(0x1D, extended: false, up: false)
+        controls.input.sendScan(0x2E, extended: false, up: false)
+        controls.input.sendScan(0x2E, extended: false, up: true)
+        controls.input.sendScan(0x1D, extended: false, up: true)
+        // Nothing selected leaves the PC's clipboard as it was: bring what it already holds.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            guard live, Date() < announcePCCopyUntil else { return }
+            if session?.fetchClipboard() != true {
+                announcePCCopyUntil = .distantPast
+                showToast("Nothing to copy: select something on the PC first.")
             }
         }
     }
@@ -768,10 +800,15 @@ struct RemoteDesktopScreen: View {
         s.onClipboardText = { [weak s] text in
             guard let s, session === s, live, AppAccess.isOpen else { return }
             phoneClipboard.receive(text)
+            if Date() < announcePCCopyUntil {
+                announcePCCopyUntil = .distantPast
+                showToast("Text copied from the PC: paste it anywhere on the iPhone.")
+            }
         }
         s.onClipboardImage = { [weak s] image in
             guard let s, session === s, live, AppAccess.isOpen else { return }
             phoneClipboard.receive(image: image)
+            announcePCCopyUntil = .distantPast
             showToast("Picture copied from the PC: paste it anywhere on the iPhone.")
         }
         s.onClipboardAcknowledged = { [weak s] token in

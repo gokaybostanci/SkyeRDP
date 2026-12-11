@@ -10,7 +10,7 @@
 struct DuoClipboard {
     pthread_mutex_t mutex;
     CliprdrClientContext* channel;
-    BOOL ready, awaitingAck, requesting;
+    BOOL ready, awaitingAck, requesting, refetch;
     /// What the PC's clipboard holds that the phone can take: CF_UNICODETEXT (preferred) or CF_DIB; 0 for neither.
     UINT32 remoteFormat, requestedFormat;
     BYTE *pending, *active, *received;
@@ -157,7 +157,7 @@ void duo_clipboard_connect(DuoClipboard* c, CliprdrClientContext* channel) {
 void duo_clipboard_disconnect(DuoClipboard* c) {
     if (!c) return;
     pthread_mutex_lock(&c->mutex);
-    c->channel = NULL; c->ready = FALSE; c->requesting = FALSE; c->awaitingAck = FALSE;
+    c->channel = NULL; c->ready = FALSE; c->requesting = FALSE; c->awaitingAck = FALSE; c->refetch = FALSE;
     c->remoteFormat = 0; c->ackToken = 0;
     free(c->active); c->active = NULL; c->activeLength = 0;
     free(c->pending); c->pending = NULL; c->pendingLength = 0;
@@ -201,8 +201,23 @@ void duo_clipboard_pump(DuoClipboard* c) {
         list.common.msgType = CB_FORMAT_LIST; list.numFormats = 1; list.formats = &format;
         c->awaitingAck = TRUE;
         if (c->channel->ClientFormatList(c->channel, &list) != 0) c->awaitingAck = FALSE;
+        // The clipboard is the phone's now: there is nothing of the PC's to fetch until it copies again.
+        else c->remoteFormat = 0;
+    }
+    if (c->refetch) {
+        c->refetch = FALSE;
+        if (c->ready && c->channel) request_remote(c);
     }
     pthread_mutex_unlock(&c->mutex);
+}
+
+int duo_clipboard_refetch(DuoClipboard* c) {
+    if (!c) return 0;
+    pthread_mutex_lock(&c->mutex);
+    int has = c->ready && c->channel && c->remoteFormat != 0;
+    if (has) c->refetch = TRUE;
+    pthread_mutex_unlock(&c->mutex);
+    return has;
 }
 
 BYTE* duo_clipboard_take_remote_format(DuoClipboard* c, UINT32* length, UINT32* format) {
