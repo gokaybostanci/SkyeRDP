@@ -211,7 +211,7 @@ struct RemoteDesktopScreen: View {
             Button("OK", role: .cancel) { clipboardNotice = nil }
         } message: { Text(clipboardNotice ?? "") }
         .onChange(of: current.rdpSize) { _, _ in scheduleResize() }
-        .onChange(of: current.rdpTextSize) { _, _ in scheduleResize() }
+        .onChange(of: current.rdpTextSize) { _, _ in applyScale() }
         .sheet(isPresented: $editShortcuts) { KeySequenceEditor() }
         .alert("Desktop controls", isPresented: $help) {
             Button("OK", role: .cancel) {}
@@ -358,6 +358,18 @@ struct RemoteDesktopScreen: View {
         }
         resizeWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    /// A new scale (Settings → Scale): Windows takes the scale when a session connects, and leaves a live session's
+    /// as it is, so the app reconnects to the same Windows session at once (a few seconds, no password asked).
+    private func applyScale() {
+        guard live, session != nil, held.password != nil, current.rdpScreen.textSize != sentTextSize else {
+            scheduleResize()
+            return
+        }
+        resizeStatus = "Applying \(current.rdpScreen.textSize.label)…"
+        scalePending = true
+        reconnectForScale()
     }
 
     /// This PC cannot change its display live: a new scale takes a quick reconnect to the same Windows session.

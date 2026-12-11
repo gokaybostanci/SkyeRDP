@@ -85,6 +85,8 @@ final class MacTypingView: UIView, UIKeyInput {
             let bar = Self.makeAccessory(state, keys: barKeys ?? MacKeysBar.keys, leading: barLeading)
             bar.frame = host.bounds
             host.addSubview(bar)
+            // The click view takes no touches of its own; with a row of keys in it, the keys must get theirs.
+            host.isUserInteractionEnabled = true
         }
         accessory = host
     }

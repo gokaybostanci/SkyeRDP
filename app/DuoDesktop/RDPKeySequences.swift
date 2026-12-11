@@ -50,7 +50,7 @@ struct KeySequence: Codable, Hashable, Identifiable {
 enum KeySequences {
     static let storageKey = "rdp.keySequences"
     /// Between keys, so the PC has acted on one (moved the focus, say) before the next arrives.
-    static let gap: TimeInterval = 0.06
+    static let gap: TimeInterval = 0.15
 
     /// A first one to start from: Tab then Enter.
     static let starter = [KeySequence(name: "Tab ⏎", steps: [KeyStep(key: "tab"), KeyStep(key: "return")])]
