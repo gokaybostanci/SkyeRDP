@@ -60,7 +60,7 @@ final class RemoteDesktopOneSheetTests: XCTestCase {
         XCTAssertEqual(e.setUpWays, [.screenSharing, .jetkvm])
         XCTAssertEqual(e.opensIn, .jetkvm, "adding a way in does not change Opens In")
         XCTAssertEqual([e.tailscale, e.rdpUser, e.jetkvmAddress], ["tower", "someone", "tower-kvm.example.invalid"])
-        XCTAssertEqual(e.rdpScreen, RDPScreen(size: .hd1080, textSize: .p200))
+        XCTAssertEqual(e.rdpScreen, RDPScreen(size: .automatic, textSize: .p200))
         XCTAssertFalse(s.macs.contains { $0.id == kvm.id }, "never in Glass Act's list")
         XCTAssertEqual(e.label(.screenSharing), "Remote Desktop")
         XCTAssertEqual(e.label(.jetkvm), "KVM")

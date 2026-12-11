@@ -13,11 +13,12 @@ enum RemoteDesktopEngine {
 #endif
 
 /// The session a PC is asked for (plan §3). Windows draws a desktop this size on its own virtual screen; the PC's
-/// monitors are not resized. Default 1920 x 1080 with text at 200%; 150% stays a choice.
+/// monitors are not resized. Default: the size of the screen in use (Automatic, following a turn or the Duo folding),
+/// with text at 200%; fixed sizes and other scales stay choices.
 struct RDPScreen: Equatable {
     enum Size: String, Codable, CaseIterable, Identifiable, Hashable {
         case automatic, hd720, hd1080, qhd1440
-        static let `default` = Size.hd1080
+        static let `default` = Size.automatic
         var id: String { rawValue }
         var pixels: (width: UInt32, height: UInt32) {
             switch self {

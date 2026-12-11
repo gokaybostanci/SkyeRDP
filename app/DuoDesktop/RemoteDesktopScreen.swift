@@ -82,6 +82,10 @@ struct RemoteDesktopScreen: View {
     @State private var keyboardInset: CGFloat = 0
     @State private var keyboardTop: CGFloat?
     @State private var scrollMode = false
+    /// The whole PC keyboard (Turkish Q or US, with the number pad) in place of the system keyboard.
+    @State private var pcKeyboard = false
+    @State private var pcKeys = PCKeyboardModel()
+    @AppStorage("rdp.pcKeyboard.view") private var pcViewRaw = PCKeyboardView.full.rawValue
     @State private var displayedZoom: CGFloat = 1
     @State private var nativeMouse = RDPNativeMouse()
     @State private var phoneClipboard = RDPPhoneClipboard()
@@ -126,6 +130,8 @@ struct RemoteDesktopScreen: View {
     private var current: MacEntry { store.entry(entry.id) ?? entry }
     private var live: Bool { phase == .live || SimulatorSwitches.rdpDemo }
     private var parts: SessionParts { controls.parts }
+    /// The system keyboard or the PC keyboard is up.
+    private var typingUp: Bool { keyboardInset > 0 || pcKeyboard }
     /// Duo Desktop's keyboard works live and at the password prompt (the band and trackpad only live).
     private var keyboardOn: Bool { live || phase == .password }
 
@@ -154,14 +160,18 @@ struct RemoteDesktopScreen: View {
                 KeyboardGuideReader(onChange: { keyboardInset = $0 }, onWindowTop: { keyboardTop = $0 })
                     .ignoresSafeArea()
             }
-            .onChange(of: keyboardInset) { old, new in
-                guard (new > 0) != (old > 0) else { return }
-                // Keyboard up: Windows keeps its size and the picture zooms in on the pointer (where the typing
+            .onChange(of: typingUp) { _, up in
+                // A keyboard up: Windows keeps its size and the picture zooms in on the pointer (where the typing
                 // is), following it; keyboard down: the whole desktop again.
-                picture.zoomForKeyboard = new > 0
-                if new > 0 { picture.gestures.cancel(); picture.follow = true } else { picture.resetViewport() }
-                if new == 0 { scheduleResize() }
+                picture.zoomForKeyboard = up
+                if up { picture.gestures.cancel(); picture.follow = true } else { picture.resetViewport() }
+                if !up { scheduleResize() }
             }
+            .onChange(of: pcKeyboard) { _, on in
+                if on { typing = false; wideTyping = false } else { pcKeys.releaseAll() }
+            }
+            .onChange(of: typing) { _, on in if on { pcKeyboard = false } }
+            .onChange(of: wideTyping) { _, on in if on { pcKeyboard = false } }
             .ignoresSafeArea(.keyboard)
             .background(Color.black)
             .statusBarHidden(true)
@@ -181,7 +191,7 @@ struct RemoteDesktopScreen: View {
         } message: {
             Text(RDPTrust.firstUseText(name: entry.name, address: hostAddress ?? "", fingerprint: trustFingerprint ?? ""))
         }
-        .onAppear { wire(); nativeMouse.engine = parts.trackpad; nativeMouse.start(); nativeMouse.enabled = live; start() }
+        .onAppear { followScreenOnce(); wire(); nativeMouse.engine = parts.trackpad; nativeMouse.start(); nativeMouse.enabled = live; start() }
         .onDisappear {
             nativeMouse.stop()
             pendingPaste = nil
@@ -192,6 +202,7 @@ struct RemoteDesktopScreen: View {
             picture.onBoundsChange = nil
             picture.gestures.enabled = false
             nativeMouse.enabled = false
+            pcKeys.releaseAll()
             controls.releaseAll(); session?.stop(); held.password = nil
         }
         .onChange(of: directTouch) { _, value in
@@ -219,6 +230,7 @@ struct RemoteDesktopScreen: View {
             Text("Touch mode: tap to click; hold for right-click; hold then move to drag. Slide one finger to scroll Windows. Pinch to zoom and move two fingers to pan the picture. Use Fit Screen to reset. Trackpad mode uses the entire desktop: move one finger to move the pointer, tap to click, hold still or tap with two fingers to right-click, and slide two fingers to scroll.")
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            pcKeys.releaseAll()
             picture.gestures.enabled = false
             nativeMouse.enabled = false
             controls.releaseAll()
@@ -253,12 +265,26 @@ struct RemoteDesktopScreen: View {
         }
     }
 
+    /// PCs added while 1920 × 1080 was the default kept it as their setting, so the desktop never followed the screen
+    /// (a turn, the Duo folding). Once per PC, that one becomes Automatic; a size chosen later is left alone.
+    private func followScreenOnce() {
+        let key = "rdp.followScreen.done"
+        var done = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        let id = "\(entry.id)"
+        guard !done.contains(id) else { return }
+        done.insert(id)
+        UserDefaults.standard.set(Array(done), forKey: key)
+        if current.rdpSize == .hd1080 { store.update(entry.id) { $0.rdpSize = .automatic } }
+    }
+
     /// The pointer drawn on the picture, and Follow Pointer, from the position sent and the one the PC reports.
     private func wire() {
         let pic = picture
         picture.canvas = controls.input.canvas
         picture.follow = !directTouch && view == .centred
         picture.gestures.engine = parts.touch
+        let input = controls.input
+        pcKeys.send = { [weak input] scan, ext, up in input?.sendScan(scan, extended: ext, up: up) }
         picture.gestures.direct = directTouch
         picture.gestures.enabled = live
         picture.onBoundsChange = { scheduleResize() }
@@ -320,7 +346,7 @@ struct RemoteDesktopScreen: View {
         guard live else { return }
         // With the keyboard up the desktop keeps its size (the picture zooms instead), so Windows does not
         // rearrange every time the keyboard comes and goes.
-        guard (SimulatorSwitches.keyboardInset ?? keyboardInset) == 0 else { return }
+        guard (SimulatorSwitches.keyboardInset ?? keyboardInset) == 0, !pcKeyboard else { return }
         let requested: CGSize
         if current.rdpSize == .automatic {
             guard let size = RDPAutoResolution.pixels(for: picture.bounds.size, scale: picture.screenScale) else { return }
@@ -384,16 +410,42 @@ struct RemoteDesktopScreen: View {
 
     /// The desktop occupies the complete screen. Floating controls reserve no layout space.
     private func systemKeyboardLayout(_ size: CGSize, originY: CGFloat, up: Binding<Bool>) -> some View {
-        let inset = SimulatorSwitches.keyboardInset ?? keyboardInset
-        let height = inset > 0 ? max(0, min(size.height, (keyboardTop ?? (originY + size.height - inset)) - originY)) : size.height
+        let pcView = PCKeyboardView(rawValue: pcViewRaw) ?? .full
+        // The home indicator's strip stays clear below the keys.
+        let pcBottom = keepClear ? windowSafe.bottom : 0
+        let pcHeight = pcKeyboard && live
+            ? PCKeyboardPanel.height(unit: PCKeyboardPanel.unit(width: size.width, screenHeight: size.height, view: pcView))
+                + pcBottom : 0
+        let inset = pcHeight > 0 ? pcHeight : (SimulatorSwitches.keyboardInset ?? keyboardInset)
+        let height = pcHeight > 0 ? max(0, size.height - pcHeight)
+            : inset > 0 ? max(0, min(size.height, (keyboardTop ?? (originY + size.height - inset)) - originY)) : size.height
         let visible = CGSize(width: size.width, height: height)
         let clear = keepClear ? RDPCornerClearance.insets(safe: windowSafe, keyboardUp: inset > 0) : EdgeInsets()
         let inner = CGSize(width: max(0, visible.width - clear.leading - clear.trailing),
                            height: max(0, visible.height - clear.top - clear.bottom))
-        return pictureArea(clear: clear)
-            .frame(width: visible.width, height: visible.height)
-            .overlay {
-                RDPFloatingControls(size: inner, keyboard: up, directTouch: $directTouch, scroll: $scrollMode,
+        return VStack(spacing: 0) {
+            pictureArea(clear: clear)
+                .frame(width: visible.width, height: visible.height)
+                .overlay { controlsOverlay(up: up, inner: inner, clear: clear) }
+            if pcHeight > 0 {
+                PCKeyboardPanel(model: pcKeys, width: size.width, screenHeight: size.height) { pcKeyboard = false }
+                    .padding(.bottom, pcBottom)
+                    .background(KeyLook.panel)
+                    .frame(height: pcHeight, alignment: .top)
+            }
+        }
+        .frame(width: size.width, height: pcHeight > 0 ? size.height : visible.height, alignment: .top)
+        .background {
+            MacTypingField(up: up, state: parts.keyboard, pinned: false, macKeysBar: true,
+                           barKeys: Self.keyboardBarKeys,
+                           barLeading: AnyView(KeySequenceButtons(engine: parts.keyboard.engine)),
+                           keyboardType: .default)
+                .frame(width: 1, height: 1)
+        }
+    }
+
+    private func controlsOverlay(up: Binding<Bool>, inner: CGSize, clear: EdgeInsets) -> some View {
+                RDPFloatingControls(size: inner, keyboard: up, pcKeyboard: $pcKeyboard, directTouch: $directTouch, scroll: $scrollMode,
                                     clipboardReady: clipboardReady || SimulatorSwitches.rdpDemo,
                                     paste: { sendClipboard($0, paste: true) }, fit: { picture.resetViewport() },
                                     back: goBack, release: { controls.releaseAll() }, extra: {
@@ -412,14 +464,6 @@ struct RemoteDesktopScreen: View {
                     Button("Touch Help") { help = true }
                 }, extraKeys: AnyView(specialKeys))
                 .padding(clear)
-            }
-            .background {
-                MacTypingField(up: up, state: parts.keyboard, pinned: false, macKeysBar: true,
-                               barKeys: Self.keyboardBarKeys,
-                               barLeading: AnyView(KeySequenceButtons(engine: parts.keyboard.engine)),
-                               keyboardType: .default)
-                    .frame(width: 1, height: 1)
-            }
     }
 
     /// The PC keys in a row above the system keyboard, so they are at hand while typing (it scrolls sideways where

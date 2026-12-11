@@ -40,7 +40,7 @@ final class RemoteDesktopAddTests: XCTestCase {
         XCTAssertEqual(e.waysIn, [.screenSharing])
         XCTAssertEqual([e.name, e.tailscale, e.rdpUser], ["Windows PC", "windows-pc", "someone"])
         XCTAssertEqual(e.rdpPortValue, 3389)
-        XCTAssertEqual(e.rdpScreen, RDPScreen(size: .hd1080, textSize: .p200))
+        XCTAssertEqual(e.rdpScreen, RDPScreen(size: .automatic, textSize: .p200))
         XCTAssertNotEqual(e.rdpSkipTakeover, true)
         // And it is still there after the app starts again.
         XCTAssertEqual(store().entry(id)?.rdpUser, "someone")

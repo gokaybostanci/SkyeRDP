@@ -157,6 +157,12 @@ final class RDPInput: InputSink {
         }
     }
 
+    /// One PC key by its set-1 scan code (the on-screen PC keyboard): Windows' own layout makes the character.
+    func sendScan(_ code: UInt8, extended: Bool, up: Bool) {
+        guard prompt == nil, isOpen() else { return }
+        out(.key(flags: (extended ? RDPFlags.keyExtended : 0) | (up ? RDPFlags.keyRelease : 0), code: code))
+    }
+
     /// Text the Mac keys cannot type (é, emoji, any character): Unicode key presses, one per UTF-16 unit.
     func type(_ c: Character) {
         if let prompt { prompt(.text(c)); return }

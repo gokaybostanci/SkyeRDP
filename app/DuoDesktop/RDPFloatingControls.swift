@@ -12,18 +12,19 @@ enum RDPPanelPlacement {
 /// The panel's buttons. Folded, the panel shows only the ones the person chose to keep out (`pinned`); a tap on the
 /// handle opens all of them.
 enum RDPPanelItem: String, CaseIterable, Identifiable {
-    case keyboard, pointer, scroll, paste, more
+    case keyboard, pcKeyboard, pointer, scroll, paste, more
     var id: String { rawValue }
     var label: String {
         switch self {
         case .keyboard: "Keyboard"
+        case .pcKeyboard: "PC Keyboard"
         case .pointer: "Touch / Trackpad"
         case .scroll: "Scroll Mode"
         case .paste: "Paste from iPhone"
         case .more: "Quick Settings"
         }
     }
-    static let defaultPinned = "keyboard,more"
+    static let defaultPinned = "keyboard,pcKeyboard,more"
     static func pinned(_ raw: String) -> Set<RDPPanelItem> {
         Set(raw.split(separator: ",").compactMap { RDPPanelItem(rawValue: String($0)) })
     }
@@ -39,6 +40,7 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
 struct RDPFloatingControls<Extra: View>: View {
     let size: CGSize
     @Binding var keyboard: Bool
+    @Binding var pcKeyboard: Bool
     @Binding var directTouch: Bool
     @Binding var scroll: Bool
     let clipboardReady: Bool
@@ -104,6 +106,11 @@ struct RDPFloatingControls<Extra: View>: View {
             control(keyboard ? "keyboard.chevron.compact.down" : "keyboard",
                     label: keyboard ? "Hide Keyboard" : "Show Keyboard", id: "keyboardButton") {
                 release(); keyboard.toggle()
+            }
+        case .pcKeyboard:
+            control("keyboard.badge.ellipsis", label: pcKeyboard ? "Hide PC Keyboard" : "Show PC Keyboard",
+                    id: "pcKeyboardButton", active: pcKeyboard) {
+                release(); pcKeyboard.toggle()
             }
         case .pointer:
             control(directTouch ? "hand.point.up.left" : "cursorarrow",

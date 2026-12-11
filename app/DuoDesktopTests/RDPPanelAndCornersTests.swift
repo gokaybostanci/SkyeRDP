@@ -10,7 +10,7 @@ final class RDPPanelAndCornersTests: XCTestCase {
         XCTAssertEqual(RDPPanelItem.shown(open: false, pinned: pinned), [.keyboard, .more])
         XCTAssertEqual(RDPPanelItem.shown(open: true, pinned: pinned), RDPPanelItem.allCases)
         XCTAssertEqual(RDPPanelItem.raw(pinned), "keyboard,more")
-        XCTAssertEqual(RDPPanelItem.pinned(RDPPanelItem.defaultPinned), [.keyboard, .more])
+        XCTAssertEqual(RDPPanelItem.pinned(RDPPanelItem.defaultPinned), [.keyboard, .pcKeyboard, .more])
     }
 
     func testCornerClearanceSquareDisplayNeedsNothing() {
@@ -77,6 +77,31 @@ final class RDPPanelAndCornersTests: XCTestCase {
         // Everything deleted stays deleted (an empty list is not the starter again).
         XCTAssertEqual(KeySequences.load(KeySequences.save([])), [])
         for step in copy.steps { XCTAssertNotNil(KeySequences.key(step.key)) }
+    }
+
+    func testPCKeyboardRowsLineUpAndSendScanCodes() {
+        // Every row of a block is the same width, so the blocks sit square side by side.
+        let width: ([PCKey]) -> CGFloat = { $0.reduce(0) { $0 + $1.width } }
+        XCTAssertEqual(width(PCKeys.functionRow), 15)
+        for row in PCKeys.main { XCTAssertEqual(width(row), 15, row.map(\.id).joined(separator: " ")) }
+        for row in PCKeys.navigation + [PCKeys.systemRow] { XCTAssertEqual(width(row), 3) }
+        for row in PCKeys.numpad { XCTAssertEqual(width(row), 4) }
+        XCTAssertEqual(PCKeys.splitAt.count, PCKeys.main.count)
+        // Turkish Q faces on the US keys' scan codes.
+        let tr = Dictionary(PCKeys.all.map { ($0.tr, $0.scan) }, uniquingKeysWith: { a, _ in a })
+        XCTAssertEqual(tr["Ğ"], 0x1A); XCTAssertEqual(tr["Ş"], 0x27); XCTAssertEqual(tr["İ"], 0x28)
+        XCTAssertEqual(tr["Ö"], 0x33); XCTAssertEqual(tr["Ç"], 0x34); XCTAssertEqual(tr["Num"], 0x45)
+
+        // A modifier tapped once is held for the next key only; down and up reach the PC as scan codes.
+        let model = PCKeyboardModel()
+        var sent: [String] = []
+        model.send = { code, ext, up in sent.append(String(format: "%@%02X%@", ext ? "E0" : "", code, up ? "↑" : "↓")) }
+        let ctrl = PCKeys.main[4][0], c = PCKeys.main[3][4]
+        model.tapModifier(ctrl)
+        model.keyDown(c); model.keyUp(c)
+        XCTAssertEqual(sent, ["1D↓", "2E↓", "2E↑", "1D↑"])
+        XCTAssertFalse(model.isOn(ctrl))
+        model.releaseAll()
     }
 }
 #endif
