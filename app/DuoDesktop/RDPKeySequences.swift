@@ -2,6 +2,7 @@
 // each key with Ctrl, Alt, Shift or ⊞ held if wanted. Kept on this phone, shown at the start of the row above the
 // keyboard and under Special Keys, and made in Settings → Key Shortcuts. Linked only with DUO_RDP.
 #if DUO_RDP
+import Foundation
 import GlassActSession
 import SwiftUI
 
@@ -35,7 +36,7 @@ struct KeyStep: Codable, Hashable {
 }
 
 struct KeySequence: Codable, Hashable, Identifiable {
-    var id = UUID()
+    var id = Foundation.UUID()
     var name: String
     var steps: [KeyStep]
 
