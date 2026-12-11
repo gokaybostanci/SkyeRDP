@@ -29,7 +29,7 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .keyboard: "The iPhone keyboard, with your shortcuts above it."
-        case .pcKeyboard: "A full PC keyboard: F-keys, Tab, number pad."
+        case .pcKeyboard: "Opens the full PC keyboard directly. It is also the PC key on the iPhone keyboard."
         case .pointer: "Switch between touching the screen and a trackpad."
         case .scroll: "Drag with one finger to scroll."
         case .paste: "Sends what you copied on the iPhone to the PC. Then paste on the PC."
@@ -48,7 +48,8 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
         case .more: "ellipsis"
         }
     }
-    static let defaultPinned = "keyboard,pcKeyboard,paste,copyPC,more"
+    /// One keyboard button: the PC keyboard is its other face (the PC key on the keyboard's top row, or "…").
+    static let defaultPinned = "keyboard,paste,copyPC,more"
     static func pinned(_ raw: String) -> Set<RDPPanelItem> {
         Set(raw.split(separator: ",").compactMap { RDPPanelItem(rawValue: String($0)) })
     }
@@ -89,7 +90,7 @@ struct RDPFloatingControls<Extra: View>: View {
     @AppStorage("rdp.panel.height") private var fraction = 0.5
     /// Folded by default: only the pinned buttons and the handle, faint, so the desktop stays in view.
     @AppStorage("rdp.panel.open") private var open = false
-    @AppStorage("rdp.panel.pinned.v2") private var pinnedRaw = RDPPanelItem.defaultPinned
+    @AppStorage("rdp.panel.pinned.v3") private var pinnedRaw = RDPPanelItem.defaultPinned
     /// Ids of the key shortcuts shown on the panel, comma-separated.
     @AppStorage("rdp.panel.shortcuts") private var panelShortcutsRaw = ""
     @State private var editingButtons = false

@@ -83,7 +83,9 @@ static UINT server_list(CliprdrClientContext* channel, const CLIPRDR_FORMAT_LIST
     // Text when there is any (a spreadsheet's cells come with a picture of them too), else a picture.
     c->remoteFormat = text ? CF_UNICODETEXT : image ? CF_DIB : 0;
     free(c->received); c->received = NULL; c->receivedLength = 0;
-    rc = request_remote(c);
+    // Text comes by itself (it is small). A picture is tens of megabytes on the same connection as the screen,
+    // so it comes only when asked for (duo_clipboard_refetch: the Copy from PC button).
+    rc = text ? request_remote(c) : 0;
     pthread_mutex_unlock(&c->mutex);
     return rc;
 }

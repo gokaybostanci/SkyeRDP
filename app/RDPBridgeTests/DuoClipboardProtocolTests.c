@@ -90,6 +90,9 @@ int duo_clipboard_protocol_checks(void) {
     both[0].formatId = CF_DIB;
     list.numFormats = 1; list.formats = both;
     channel.ServerFormatList(&channel, &list);
+    if (r.imageRequests != 0) failures |= 2048; // a picture is not fetched until asked for
+    if (!duo_clipboard_refetch(c)) failures |= 2048;
+    duo_clipboard_pump(c);
     if (r.imageRequests != 1) failures |= 2048;
     response.common.dataLen = sizeof(dib); response.requestedFormatData = dib;
     channel.ServerFormatDataResponse(&channel, &response);

@@ -52,7 +52,9 @@ enum RDPAutoResolution {
         guard points.width.isFinite, points.height.isFinite, scale.isFinite,
               points.width > 0, points.height > 0, scale > 0 else { return nil }
         var w = min(8192, points.width * scale), h = min(8192, points.height * scale)
-        let factor = min(1, min(4096 / max(w, h), sqrt(3_686_400 / (w * h))))
+        // About a 1920 × 1200 picture's worth: the picture is decoded and copied on the processor, and a third more
+        // pixels than this made the desktop stutter on the unfolded screen.
+        let factor = min(1, min(4096 / max(w, h), sqrt(2_304_000 / (w * h))))
         w = max(200, floor(w * factor / 2) * 2)
         h = max(200, floor(h * factor / 2) * 2)
         return CGSize(width: w, height: h)

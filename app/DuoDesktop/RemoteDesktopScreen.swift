@@ -454,7 +454,8 @@ struct RemoteDesktopScreen: View {
                 .overlay { controlsOverlay(up: up, inner: inner, clear: clear) }
             if pcHeight > 0 {
                 PCKeyboardPanel(model: pcKeys, width: size.width, screenHeight: size.height,
-                                shortcuts: AnyView(KeySequenceButtons(engine: parts.keyboard.engine))) { pcKeyboard = false }
+                                shortcuts: AnyView(KeySequenceButtons(engine: parts.keyboard.engine)),
+                                switchToSystem: { pcKeyboard = false; up.wrappedValue = true }) { pcKeyboard = false }
                     .padding(.bottom, pcBottom)
                     .background(KeyLook.panel)
                     .frame(height: pcHeight, alignment: .top)
@@ -464,7 +465,18 @@ struct RemoteDesktopScreen: View {
         .background {
             MacTypingField(up: up, state: parts.keyboard, pinned: false, macKeysBar: true,
                            barKeys: Self.keyboardBarKeys,
-                           barLeading: AnyView(KeySequenceButtons(engine: parts.keyboard.engine)),
+                           barLeading: AnyView(HStack(spacing: 6) {
+                               // The same keyboard button, its other face: the full PC keyboard.
+                               Button { pcKeyboard = true } label: {
+                                   Label("PC", systemImage: "keyboard.badge.ellipsis")
+                                       .font(.system(size: 14, weight: .semibold))
+                                       .padding(.horizontal, 10).frame(minHeight: KeyMetrics.height)
+                                       .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
+                               }
+                               .buttonStyle(.plain)
+                               .accessibilityLabel("Switch to PC Keyboard").accessibilityIdentifier("switchToPCKeyboard")
+                               KeySequenceButtons(engine: parts.keyboard.engine)
+                           }),
                            keyboardType: .default)
                 .frame(width: 1, height: 1)
         }
@@ -805,9 +817,9 @@ struct RemoteDesktopScreen: View {
                 showToast("Text copied from the PC: paste it anywhere on the iPhone.")
             }
         }
-        s.onClipboardImage = { [weak s] image in
+        s.onClipboardImage = { [weak s] png in
             guard let s, session === s, live, AppAccess.isOpen else { return }
-            phoneClipboard.receive(image: image)
+            phoneClipboard.receive(png: png)
             announcePCCopyUntil = .distantPast
             showToast("Picture copied from the PC: paste it anywhere on the iPhone.")
         }

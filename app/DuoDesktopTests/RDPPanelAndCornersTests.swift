@@ -10,7 +10,7 @@ final class RDPPanelAndCornersTests: XCTestCase {
         XCTAssertEqual(RDPPanelItem.shown(open: false, pinned: pinned), [.keyboard, .more])
         XCTAssertEqual(RDPPanelItem.shown(open: true, pinned: pinned), RDPPanelItem.allCases)
         XCTAssertEqual(RDPPanelItem.raw(pinned), "keyboard,more")
-        XCTAssertEqual(RDPPanelItem.pinned(RDPPanelItem.defaultPinned), [.keyboard, .pcKeyboard, .paste, .copyPC, .more])
+        XCTAssertEqual(RDPPanelItem.pinned(RDPPanelItem.defaultPinned), [.keyboard, .paste, .copyPC, .more])
     }
 
     func testCornerClearanceSquareDisplayNeedsNothing() {

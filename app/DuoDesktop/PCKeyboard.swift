@@ -221,6 +221,8 @@ struct PCKeyboardPanel: View {
     let screenHeight: CGFloat
     /// The person's own shortcuts (Tab ⏎ …), shown in the bar.
     var shortcuts: AnyView? = nil
+    /// Back to the iPhone keyboard.
+    var switchToSystem: (() -> Void)? = nil
     let close: () -> Void
     @AppStorage("rdp.pcKeyboard.layout") private var layoutRaw = PCKeyboardLayout.standard.rawValue
     @AppStorage("rdp.pcKeyboard.view") private var viewRaw = PCKeyboardView.full.rawValue
@@ -256,6 +258,15 @@ struct PCKeyboardPanel: View {
 
     private var bar: some View {
         HStack(spacing: 12) {
+            if let switchToSystem {
+                Button(action: switchToSystem) {
+                    Text("ABC").font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 10).frame(minHeight: 32)
+                        .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Switch to iPhone Keyboard").accessibilityIdentifier("switchToSystemKeyboard")
+            }
             Picker("View", selection: $viewRaw) {
                 ForEach(PCKeyboardView.allCases) { Text($0.label).tag($0.rawValue) }
             }

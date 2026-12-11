@@ -69,7 +69,7 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
     var onResizeUnavailable: () -> Void = {}
     var onClipboardText: (String) -> Void = { _ in }
     /// A picture copied on the PC (decoded from its CF_DIB).
-    var onClipboardImage: (UIImage) -> Void = { _ in }
+    var onClipboardImage: (Data) -> Void = { _ in }
     var onClipboardAcknowledged: (UInt64) -> Void = { _ in }
     var onClipboardAvailable: (Bool) -> Void = { _ in }
     private var clipboardWasAvailable = false
@@ -117,8 +117,9 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
             if format == 8 {
                 // Decoded off the session thread and the main thread both.
                 DispatchQueue.global(qos: .userInitiated).async {
-                    guard let image = RDPClipboardImage.decode(data) else { return }
-                    DispatchQueue.main.async { self.onClipboardImage(image) }
+                    // PNG made here too: a screenshot takes a moment, which the main thread must not spend.
+                    guard let png = RDPClipboardImage.decode(data)?.pngData() else { return }
+                    DispatchQueue.main.async { self.onClipboardImage(png) }
                 }
             } else if let text = RDPClipboardText.decode(data) {
                 DispatchQueue.main.async { self.onClipboardText(text) }
@@ -254,6 +255,10 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
         // Text clipboard only; no drive or file redirection.
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_AudioPlayback, false)
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, true)
+        // Less for Windows to draw and send: no wallpaper, no window contents while dragging, no menu animations.
+        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_DisableWallpaper, true)
+        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_DisableFullWindowDrag, true)
+        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_DisableMenuAnims, true)
         return ok
     }
 

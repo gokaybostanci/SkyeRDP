@@ -148,10 +148,9 @@ final class RDPPhoneClipboard {
     }
 
     /// A picture copied on the PC, put on this phone's clipboard to paste anywhere.
-    func receive(image: UIImage) {
+    func receive(png: Data) {
         receiving = true
         defer { receiving = false }
-        guard let png = image.pngData() else { return }
         board.setItems([["public.png": png]], options: [.localOnly: true])
         observedCount = board.changeCount
     }
