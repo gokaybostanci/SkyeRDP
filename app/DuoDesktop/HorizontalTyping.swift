@@ -56,6 +56,8 @@ final class MacTypingView: UIView, UIKeyInput {
             if isFirstResponder { reloadInputViews() }
         }
     }
+    /// Shown before the row's keys (the PC session's own shortcuts). Set before `state`.
+    var barLeading: AnyView?
     /// The keys in the row above the keyboard (nil: the Mac keys, `MacKeysBar.keys`).
     var barKeys: [MacKey]? {
         didSet {
@@ -80,7 +82,7 @@ final class MacTypingView: UIView, UIKeyInput {
     private func rebuildAccessory() {
         let host = ClickInputView(height: showsMacKeysBar && state != nil ? MacKeysBar.height : 0)
         if showsMacKeysBar, let state {
-            let bar = Self.makeAccessory(state, keys: barKeys ?? MacKeysBar.keys)
+            let bar = Self.makeAccessory(state, keys: barKeys ?? MacKeysBar.keys, leading: barLeading)
             bar.frame = host.bounds
             host.addSubview(bar)
         }
@@ -117,8 +119,8 @@ final class MacTypingView: UIView, UIKeyInput {
     }
 
     /// The Mac keys the system keyboard lacks, in a row above it.
-    private static func makeAccessory(_ state: KeyboardState, keys: [MacKey]) -> UIView {
-        let host = UIHostingController(rootView: MacKeysBar(state: state, keys: keys))
+    private static func makeAccessory(_ state: KeyboardState, keys: [MacKey], leading: AnyView?) -> UIView {
+        let host = UIHostingController(rootView: MacKeysBar(state: state, keys: keys, leading: leading))
         host.view.frame = CGRect(x: 0, y: 0, width: 0, height: MacKeysBar.height)
         host.view.autoresizingMask = .flexibleWidth
         host.view.backgroundColor = .clear
@@ -133,6 +135,7 @@ struct MacKeysBar: View {
     static let height: CGFloat = 48
     let state: KeyboardState
     var keys: [MacKey] = Self.keys
+    var leading: AnyView? = nil
 
     static let keys: [MacKey] = [
         MacKeyboardLayout.escape, MacKeyboardLayout.tab, MacKeyboardLayout.controlKey, MacKeyboardLayout.optionKey,
@@ -159,6 +162,7 @@ struct MacKeysBar: View {
 
     private var row: some View {
         HStack(spacing: KeyMetrics.gap) {
+            if let leading { leading }
             ForEach(keys) { key in
                 KeyCap(state: state, key: key).frame(width: 52, height: KeyMetrics.height)
             }
@@ -179,6 +183,8 @@ struct MacTypingField: UIViewRepresentable {
     var macKeysBar = true
     /// The row's keys, when not the Mac ones.
     var barKeys: [MacKey]? = nil
+    /// Shown before the row's keys.
+    var barLeading: AnyView? = nil
     /// Sideways with our own keyboard: the responder holds only the clear click view (`MacTypingView.clickOnly`).
     var clickOnly = false
 
@@ -201,6 +207,7 @@ struct MacTypingField: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MacTypingView {
         let v = MacTypingView(frame: .zero)
+        v.barLeading = barLeading
         v.engine = state.engine
         v.barKeys = barKeys
         v.showsMacKeysBar = macKeysBar

@@ -98,6 +98,9 @@ struct RemoteDesktopScreen: View {
     @State private var resizeWork: DispatchWorkItem?
     @State private var resizeStatus = ""
     @State private var help = false
+    /// Settings → Key Shortcuts is open.
+    @State private var editShortcuts = false
+    @State private var editShortcutsFromKeys = false
     /// The Windows scale (text size) the session last asked for, so a change alone sends a new display layout.
     @State private var sentTextSize: RDPScreen.TextSize?
     /// Keeps the desktop out from under the display's rounded corners and camera area (on by default).
@@ -209,6 +212,7 @@ struct RemoteDesktopScreen: View {
         } message: { Text(clipboardNotice ?? "") }
         .onChange(of: current.rdpSize) { _, _ in scheduleResize() }
         .onChange(of: current.rdpTextSize) { _, _ in scheduleResize() }
+        .sheet(isPresented: $editShortcuts) { KeySequenceEditor() }
         .alert("Desktop controls", isPresented: $help) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -392,13 +396,16 @@ struct RemoteDesktopScreen: View {
                     }
                     Toggle("Keep Clear of Screen Corners", isOn: $keepClear)
                     if !resizeStatus.isEmpty { Text(resizeStatus) }
+                    Button("Key Shortcuts…", systemImage: "command") { editShortcuts = true }
                     Button("Touch Help") { help = true }
                 }, extraKeys: AnyView(specialKeys))
                 .padding(clear)
             }
             .background {
                 MacTypingField(up: up, state: parts.keyboard, pinned: false, macKeysBar: true,
-                               barKeys: Self.keyboardBarKeys, keyboardType: .default)
+                               barKeys: Self.keyboardBarKeys,
+                               barLeading: AnyView(KeySequenceButtons(engine: parts.keyboard.engine)),
+                               keyboardType: .default)
                     .frame(width: 1, height: 1)
             }
     }
@@ -423,6 +430,13 @@ struct RemoteDesktopScreen: View {
                 }
             }
             CtrlAltDelKey { parts.keyboard.engine.sendCtrlAltDel($0) }.frame(width: 96, height: 44)
+            Text("My Shortcuts").font(.headline)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) { KeySequenceButtons(engine: parts.keyboard.engine) }.padding(.horizontal, 8)
+            }
+            Button("Edit Shortcuts…") { editShortcutsFromKeys = true }
+                // Opened from inside the Special Keys sheet, so it is that sheet's own.
+                .sheet(isPresented: $editShortcutsFromKeys) { KeySequenceEditor() }
         }
     }
 

@@ -64,5 +64,19 @@ final class RDPPanelAndCornersTests: XCTestCase {
         v.magnify(by: 1.05, at: CGPoint(x: 100, y: 100), in: bounds, scale: 1)
         XCTAssertNotNil(v.pinchFocus)
     }
+
+    func testKeySequencesSaveAndLabel() {
+        // Nothing saved yet: the Tab then Enter starter.
+        let starter = KeySequences.load("")
+        XCTAssertEqual(starter.first?.steps.map(\.key), ["tab", "return"])
+        XCTAssertEqual(starter.first?.steps.map(\.label), ["Tab", "Enter"])
+        let copy = KeySequence(name: "", steps: [KeyStep(key: "c", ctrl: true), KeyStep(key: "escape", ctrl: true, shift: true)])
+        XCTAssertEqual(copy.title, "Ctrl+C › Ctrl+Shift+Esc")
+        let back = KeySequences.load(KeySequences.save([copy]))
+        XCTAssertEqual(back, [copy])
+        // Everything deleted stays deleted (an empty list is not the starter again).
+        XCTAssertEqual(KeySequences.load(KeySequences.save([])), [])
+        for step in copy.steps { XCTAssertNotNil(KeySequences.key(step.key)) }
+    }
 }
 #endif
