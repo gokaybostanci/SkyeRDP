@@ -171,10 +171,9 @@ struct RemoteDesktopScreen: View {
                     .ignoresSafeArea()
             }
             .onChange(of: typingUp) { _, up in
-                // A keyboard up: Windows keeps its size and the picture zooms in on the pointer (where the typing
-                // is), following it; keyboard down: the whole desktop again.
-                // Default: the desktop squeezes into the area above the keyboard (Windows is resized to it), all of
-                // it in view. With Zoom In While Typing on, Windows keeps its size and the picture zooms instead.
+                // Default: the whole desktop is shown smaller in the area above the keyboard, at once. Windows keeps
+                // its size: resizing it took a second or two every time the keyboard came or went. With Zoom In
+                // While Typing on, the picture zooms on the pointer instead.
                 picture.zoomForKeyboard = up && zoomTyping
                 if up && zoomTyping { picture.gestures.cancel(); picture.follow = true } else { picture.resetViewport() }
                 scheduleResize()
@@ -369,9 +368,9 @@ struct RemoteDesktopScreen: View {
         if !retry { resizeRetries = 0 }
         session?.requestDesktopSize(nil)
         guard live else { return }
-        // With the keyboard up the desktop keeps its size (the picture zooms instead), so Windows does not
-        // rearrange every time the keyboard comes and goes.
-        guard !zoomTyping || ((SimulatorSwitches.keyboardInset ?? keyboardInset) == 0 && !pcKeyboard) else { return }
+        // With a keyboard up the desktop keeps its size (the picture is fitted or zoomed instead), so Windows does
+        // not rearrange every time a keyboard comes and goes. Folding and turning the phone still resize it.
+        guard (SimulatorSwitches.keyboardInset ?? keyboardInset) == 0, !pcKeyboard else { return }
         let requested: CGSize
         if current.rdpSize == .automatic {
             guard let size = RDPAutoResolution.pixels(for: picture.bounds.size, scale: picture.screenScale) else { return }

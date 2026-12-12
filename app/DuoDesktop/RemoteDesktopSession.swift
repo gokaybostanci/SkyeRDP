@@ -331,7 +331,9 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
         while !lock.withLock({ stopping }), !freerdp_shall_disconnect_context(ctx) {
             let n = freerdp_get_event_handles(ctx, &handles, 64)
             if n == 0 { break }
-            _ = WaitForMultipleObjects(n, &handles, false, 100)
+            // A frame held back while the last one was being shown is drawn within a few milliseconds, not after
+            // the full wait.
+            _ = WaitForMultipleObjects(n, &handles, false, repaintNeeded ? 8 : 100)
             if !freerdp_check_event_handles(ctx) { break }
             sendPendingResize(ctx)
             pollClipboard(ctx)
