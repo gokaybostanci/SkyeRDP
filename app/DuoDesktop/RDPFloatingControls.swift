@@ -12,7 +12,7 @@ enum RDPPanelPlacement {
 /// The panel's buttons. Folded, the panel shows only the ones the person chose to keep out (`pinned`); a tap on the
 /// handle opens all of them.
 enum RDPPanelItem: String, CaseIterable, Identifiable {
-    case keyboard, pcKeyboard, pointer, scroll, paste, copyPC, more
+    case keyboard, pcKeyboard, pointer, scroll, paste, copyPC, fit, more
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -22,6 +22,7 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
         case .scroll: "Scroll Mode"
         case .paste: "iPhone → PC Clipboard"
         case .copyPC: "PC → iPhone Clipboard"
+        case .fit: "Fit Screen"
         case .more: "Quick Settings"
         }
     }
@@ -34,6 +35,7 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
         case .scroll: "Drag with one finger to scroll."
         case .paste: "Sends what you copied on the iPhone to the PC. Then paste on the PC."
         case .copyPC: "Copies what is selected on the PC and brings it to the iPhone. Then paste in any app."
+        case .fit: "Resizes the Windows desktop to the area you see now, above the keyboard if one is open."
         case .more: "Settings, special keys, disconnect."
         }
     }
@@ -45,11 +47,12 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
         case .scroll: "arrow.up.and.down"
         case .paste: "arrow.up.doc.on.clipboard"
         case .copyPC: "arrow.down.doc"
+        case .fit: "arrow.down.right.and.arrow.up.left"
         case .more: "ellipsis"
         }
     }
     /// One keyboard button: the PC keyboard is its other face (the PC key on the keyboard's top row, or "…").
-    static let defaultPinned = "keyboard,paste,copyPC,more"
+    static let defaultPinned = "keyboard,paste,copyPC,fit,more"
     static func pinned(_ raw: String) -> Set<RDPPanelItem> {
         Set(raw.split(separator: ",").compactMap { RDPPanelItem(rawValue: String($0)) })
     }
@@ -79,6 +82,8 @@ struct RDPFloatingControls<Extra: View>: View {
     let sendClipboard: () -> Void
     /// Copies the PC's selection and brings it to the phone's clipboard.
     var copyFromPC: () -> Void = {}
+    /// Resizes the Windows desktop to the area in view now (above a keyboard, if one is up).
+    var fitDesktop: () -> Void = {}
     /// The person's own key shortcuts (id, title), which can be put on the panel too.
     var shortcuts: [RDPPanelShortcut] = []
     var runShortcut: (String) -> Void = { _ in }
@@ -90,7 +95,7 @@ struct RDPFloatingControls<Extra: View>: View {
     @AppStorage("rdp.panel.height") private var fraction = 0.5
     /// Folded by default: only the pinned buttons and the handle, faint, so the desktop stays in view.
     @AppStorage("rdp.panel.open") private var open = false
-    @AppStorage("rdp.panel.pinned.v3") private var pinnedRaw = RDPPanelItem.defaultPinned
+    @AppStorage("rdp.panel.pinned.v4") private var pinnedRaw = RDPPanelItem.defaultPinned
     /// Ids of the key shortcuts shown on the panel, comma-separated.
     @AppStorage("rdp.panel.shortcuts") private var panelShortcutsRaw = ""
     @State private var editingButtons = false
@@ -189,9 +194,14 @@ struct RDPFloatingControls<Extra: View>: View {
                 release(); copyFromPC()
             }
             .disabled(!clipboardReady)
+        case .fit:
+            control(item.symbol, label: "Fit Screen", id: "rdpFitScreen", caption: "Fit") {
+                release(); fitDesktop()
+            }
         case .more:
             Menu {
-                Button("Fit Screen", systemImage: "arrow.down.right.and.arrow.up.left", action: fit)
+                Button("Fit Screen", systemImage: "arrow.down.right.and.arrow.up.left") { release(); fitDesktop() }
+                Button("Reset Zoom", systemImage: "1.magnifyingglass", action: fit)
                 Button("Panel Buttons…", systemImage: "square.grid.2x2") { release(); editingButtons = true }
                 Button("Move Controls to Other Side") { right.toggle() }
                 Button(pcKeyboard ? "Hide PC Keyboard" : "PC Keyboard (Tab, F-keys, Number Pad)",

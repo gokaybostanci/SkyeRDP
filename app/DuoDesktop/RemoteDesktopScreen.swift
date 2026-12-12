@@ -99,6 +99,7 @@ struct RemoteDesktopScreen: View {
     @AppStorage("rdp.clipboard.autoSend.v2") private var autoClipboard = false
     /// A short note over the desktop ("Sent to PC clipboard", "Picture copied from PC").
     @State private var clipToast: String?
+    @State private var forcedFit = false
     @AppStorage(KeySequences.storageKey) private var panelSequencesRaw = ""
     /// Set by the Copy from PC button: until then, what arrives from the PC is announced.
     @State private var announcePCCopyUntil = Date.distantPast
@@ -178,6 +179,7 @@ struct RemoteDesktopScreen: View {
                 // While Typing on, the picture zooms on the pointer instead.
                 picture.zoomForKeyboard = up && zoomTyping
                 if up && zoomTyping { picture.gestures.cancel(); picture.follow = true } else { picture.resetViewport() }
+                forcedFit = false
                 scheduleResize()
             }
             .onChange(of: pcKeyboard) { _, on in
@@ -372,7 +374,8 @@ struct RemoteDesktopScreen: View {
         guard live else { return }
         // With a keyboard up the desktop keeps its size (the picture is fitted or zoomed instead), so Windows does
         // not rearrange every time a keyboard comes and goes. Folding and turning the phone still resize it.
-        guard (SimulatorSwitches.keyboardInset ?? keyboardInset) == 0, !pcKeyboard else { return }
+        // The Fit Screen button asks for it with a keyboard up too.
+        guard forcedFit || ((SimulatorSwitches.keyboardInset ?? keyboardInset) == 0 && !pcKeyboard) else { return }
         let requested: CGSize
         if current.rdpSize == .automatic {
             guard let size = RDPAutoResolution.pixels(for: picture.bounds.size, scale: picture.screenScale) else { return }
@@ -486,7 +489,7 @@ struct RemoteDesktopScreen: View {
     private func controlsOverlay(up: Binding<Bool>, inner: CGSize, clear: EdgeInsets) -> some View {
                 RDPFloatingControls(size: inner, keyboard: up, pcKeyboard: $pcKeyboard, directTouch: $directTouch, scroll: $scrollMode,
                                     clipboardReady: true,
-                                    sendClipboard: sendPhoneClipboard, copyFromPC: copyFromPC,
+                                    sendClipboard: sendPhoneClipboard, copyFromPC: copyFromPC, fitDesktop: fitDesktop,
                                     shortcuts: KeySequences.load(panelSequencesRaw).map { RDPPanelShortcut(id: $0.id.uuidString, title: $0.title) },
                                     runShortcut: { id in
                                         if let s = KeySequences.load(panelSequencesRaw).first(where: { $0.id.uuidString == id }) {
@@ -601,6 +604,16 @@ struct RemoteDesktopScreen: View {
                 showToast("Nothing to copy: select something on the PC first.")
             }
         }
+    }
+
+    /// The Fit Screen button: the Windows desktop takes the size of the area in view now. With a keyboard up that
+    /// is the area above it; when the keyboard goes, the desktop goes back to the whole screen.
+    private func fitDesktop() {
+        guard live else { return }
+        forcedFit = true
+        picture.resetViewport()
+        scheduleResize()
+        showToast("Fitting the desktop to this area…")
     }
 
     private func showToast(_ text: String) {
