@@ -222,6 +222,8 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
     }
 
     /// The settings for `screen`, as FreeRDP's own client sets them; split out so a test can check them without a PC.
+    static let fastGraphicsKey = "rdp.fastGraphics"
+
     static func apply(_ t: Target, to settings: UnsafeMutablePointer<rdpSettings>?) -> Bool {
         var ok = true
         ok = ok && freerdp_settings_set_string(settings, FreeRDP_ServerHostname, t.host)
@@ -245,7 +247,23 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_CertificateCallbackPreferPEM, true)
         // Milestone 1 draws the classic bitmap and RemoteFX updates with FreeRDP's own GDI; the graphics pipeline
         // (H.264 through VideoToolbox) needs the dynamic channels and comes with the input milestone.
-        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_SupportGraphicsPipeline, false)
+        // The graphics pipeline, as Windows' own client: only what changed is sent, well compressed, so typing
+        // shows at once. The classic bitmap updates it replaces sent large uncompressed-looking tiles and lagged.
+        // H.264 stays off (decoded on the processor here: the progressive and ClearCodec codecs are used).
+        // Faster Graphics off (Settings) goes back to the classic updates.
+        let wanted = UserDefaults.standard.object(forKey: fastGraphicsKey) as? Bool ?? true
+        let gfx = wanted && duo_gfx_available() == 1
+        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_SupportGraphicsPipeline, gfx)
+        if gfx {
+            ok = ok && freerdp_settings_set_bool(settings, FreeRDP_GfxH264, false)
+            ok = ok && freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444, false)
+            ok = ok && freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444v2, false)
+            ok = ok && freerdp_settings_set_bool(settings, FreeRDP_GfxProgressive, true)
+            ok = ok && freerdp_settings_set_bool(settings, FreeRDP_GfxProgressiveV2, true)
+            ok = ok && freerdp_settings_set_bool(settings, FreeRDP_GfxPlanar, true)
+            ok = ok && freerdp_settings_set_bool(settings, FreeRDP_GfxSmallCache, true)
+            ok = ok && freerdp_settings_set_bool(settings, FreeRDP_GfxThinClient, false)
+        }
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_RemoteFxCodec, true)
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_FastPathOutput, true)
         // The layout Windows gives the session: Turkish Q when the PC keyboard is set to it (its keys send scan

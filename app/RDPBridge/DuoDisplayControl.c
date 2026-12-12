@@ -1,5 +1,9 @@
 #include "DuoDisplayControl.h"
 #include <freerdp/client/disp.h>
+#include <freerdp/client/rdpgfx.h>
+#include <freerdp/gdi/gdi.h>
+#include <freerdp/gdi/gfx.h>
+#include <freerdp/addin.h>
 #include <freerdp/client/channels.h>
 #include <freerdp/client/cmdline.h>
 #include <freerdp/event.h>
@@ -34,6 +38,13 @@ static void connected(void* context, const ChannelConnectedEventArgs* e) {
         duo_clipboard_connect(((DuoContext*)context)->clipboard, e->pInterface);
         return;
     }
+    // The graphics pipeline (what Windows' own client uses): FreeRDP's GDI decodes it into the same picture
+    // buffer, and EndPaint is called as before.
+    if (strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME) == 0) {
+        rdpContext* base = context;
+        if (base->gdi && e->pInterface) gdi_graphics_pipeline_init(base->gdi, (RdpgfxClientContext*)e->pInterface);
+        return;
+    }
     if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) != 0 || !e->pInterface) return;
     DuoContext* c = context;
     pthread_mutex_lock(&c->mutex);
@@ -46,6 +57,11 @@ static void connected(void* context, const ChannelConnectedEventArgs* e) {
 static void disconnected(void* context, const ChannelDisconnectedEventArgs* e) {
     if (strcmp(e->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
         duo_clipboard_disconnect(((DuoContext*)context)->clipboard);
+        return;
+    }
+    if (strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME) == 0) {
+        rdpContext* base = context;
+        if (base->gdi && e->pInterface) gdi_graphics_pipeline_uninit(base->gdi, (RdpgfxClientContext*)e->pInterface);
         return;
     }
     if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) != 0) return;
@@ -72,6 +88,11 @@ static void context_free(freerdp* instance, rdpContext* context) {
     }
     if (((DuoContext*)context)->mutexReady) pthread_mutex_destroy(&((DuoContext*)context)->mutex);
     duo_clipboard_free(((DuoContext*)context)->clipboard);
+}
+
+int duo_gfx_available(void) {
+    return freerdp_channels_load_static_addin_entry(RDPGFX_CHANNEL_NAME, NULL, NULL,
+                                                    FREERDP_ADDIN_CHANNEL_DYNAMIC) != NULL;
 }
 
 DuoClipboard* duo_context_clipboard(rdpContext* context) {

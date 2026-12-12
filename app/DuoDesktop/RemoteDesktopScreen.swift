@@ -104,6 +104,8 @@ struct RemoteDesktopScreen: View {
     @State private var announcePCCopyUntil = Date.distantPast
     /// Keyboard up: zoom the picture on the pointer instead of squeezing the desktop above the keyboard.
     @AppStorage("rdp.keyboard.zoom") private var zoomTyping = false
+    /// The graphics pipeline; applies at the next connection (changing it reconnects).
+    @AppStorage(RemoteDesktopSession.fastGraphicsKey) private var fastGraphics = true
     @State private var more = false
     @State private var typing = true
     @State private var wideTyping = false
@@ -503,6 +505,7 @@ struct RemoteDesktopScreen: View {
                     }
                     Toggle("Keep Clear of Screen Corners", isOn: $keepClear)
                     Toggle("Zoom In While Typing", isOn: $zoomTyping)
+                    Toggle("Faster Graphics (Next Connection)", isOn: $fastGraphics)
                     if !resizeStatus.isEmpty { Text(resizeStatus) }
                     Text(clipboardReady ? "Clipboard: connected to the PC" : "Clipboard: not offered by the PC")
                     Button("Key Shortcuts…", systemImage: "command") { editShortcuts = true }
