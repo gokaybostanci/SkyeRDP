@@ -449,7 +449,7 @@ struct RemoteDesktopScreen: View {
         let height = pcHeight > 0 ? max(0, size.height - pcHeight)
             : inset > 0 ? max(0, min(size.height, (keyboardTop ?? (originY + size.height - inset)) - originY)) : size.height
         let visible = CGSize(width: size.width, height: height)
-        let clear = keepClear ? RDPCornerClearance.insets(safe: windowSafe, keyboardUp: inset > 0) : EdgeInsets()
+        let clear = keepClear ? RDPCornerClearance.insets(safe: windowSafe, keyboardUp: inset > 0, upright: size.height > size.width) : EdgeInsets()
         let inner = CGSize(width: max(0, visible.width - clear.leading - clear.trailing),
                            height: max(0, visible.height - clear.top - clear.bottom))
         return VStack(spacing: 0) {
@@ -964,11 +964,13 @@ enum RDPCornerClearance {
     /// The picture's insets. No safe area at all means square corners (a Home button): nothing to clear. The camera
     /// side and the status bar side keep their whole inset; the bottom (only the Home indicator) only the corner, or
     /// nothing with the keyboard up (the keyboard already covers the corners).
-    static func insets(safe: UIEdgeInsets, keyboardUp: Bool) -> EdgeInsets {
+    /// Held upright, the sides keep only the corner: a side inset there (the Duo's outer screen reports a wide
+    /// one) would leave a black band down the whole side of the desktop.
+    static func insets(safe: UIEdgeInsets, keyboardUp: Bool, upright: Bool = false) -> EdgeInsets {
         guard max(safe.top, safe.bottom, safe.left, safe.right) > 0 else { return EdgeInsets() }
         let c = corner(radius: radius)
-        return EdgeInsets(top: max(c, safe.top), leading: max(c, safe.left),
-                          bottom: keyboardUp ? 0 : c, trailing: max(c, safe.right))
+        return EdgeInsets(top: max(c, safe.top), leading: upright ? c : max(c, safe.left),
+                          bottom: keyboardUp ? 0 : c, trailing: upright ? c : max(c, safe.right))
     }
 
     @MainActor static func windowSafeArea() -> UIEdgeInsets {
