@@ -107,6 +107,7 @@ struct RemoteDesktopScreen: View {
     @AppStorage("rdp.keyboard.zoom") private var zoomTyping = false
     /// The graphics pipeline; applies at the next connection (changing it reconnects).
     @AppStorage(RemoteDesktopSession.fastGraphicsKey) private var fastGraphics = true
+    @AppStorage(RemoteDesktopSession.soundKey) private var pcSound = true
     @State private var more = false
     @State private var typing = true
     @State private var wideTyping = false
@@ -509,6 +510,7 @@ struct RemoteDesktopScreen: View {
                     Toggle("Keep Clear of Screen Corners", isOn: $keepClear)
                     Toggle("Zoom In While Typing", isOn: $zoomTyping)
                     Toggle("Faster Graphics (Next Connection)", isOn: $fastGraphics)
+                    Toggle("PC Sound on iPhone (Next Connection)", isOn: $pcSound)
                     if !resizeStatus.isEmpty { Text(resizeStatus) }
                     Text(clipboardReady ? "Clipboard: connected to the PC" : "Clipboard: not offered by the PC")
                     Button("Key Shortcuts…", systemImage: "command") { editShortcuts = true }

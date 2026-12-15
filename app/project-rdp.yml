@@ -15,6 +15,10 @@ targets:
       - sdk: CoreVideo.framework
       - sdk: Security.framework
       - sdk: CFNetwork.framework
+      # The PC's sound (FreeRDP's rdpsnd, iOS output: an AudioUnit).
+      - sdk: AudioToolbox.framework
+      - sdk: CoreAudio.framework
+      - sdk: AVFoundation.framework
     settings:
       base:
         DUO_RDP_FLAG: DUO_RDP
@@ -27,6 +31,8 @@ targets:
     dependencies:
       - framework: ../vendor/freerdp-build/FreeRDP.xcframework
         embed: false
+      - sdk: AudioToolbox.framework
+      - sdk: CoreAudio.framework
     settings:
       base:
         SWIFT_OBJC_BRIDGING_HEADER: RDPBridgeTests/DuoClipboardTests.h

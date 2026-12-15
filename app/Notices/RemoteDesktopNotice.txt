@@ -19,6 +19,25 @@ FreeRDP's WinPR includes MD4 and MD5 code by Alexander Peslyak (Solar Designer),
   with or without modification, are permitted. There's ABSOLUTELY NO WARRANTY, express or implied."
 Its hash table is based on the public domain hash table implementation by Keith Pomakis.
 
+FreeRDP's iOS sound output (channels/rdpsnd/client/ios) includes TPCircularBuffer by Michael Tyson
+(https://github.com/michaeltyson/TPCircularBuffer), under the zlib licence:
+  Copyright (C) 2012-2013 A Tasty Pixel
+
+  This software is provided 'as-is', without any express or implied warranty. In no event will the authors be
+  held liable for any damages arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose, including commercial applications, and
+  to alter it and redistribute it freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not claim that you wrote the original
+     software. If you use this software in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+
+  2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the
+     original software.
+
+  3. This notice may not be removed or altered from any source distribution.
+
 
                                  Apache License
                            Version 2.0, January 2004

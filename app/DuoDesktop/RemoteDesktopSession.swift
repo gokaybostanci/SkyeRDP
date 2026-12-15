@@ -223,6 +223,19 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
 
     /// The settings for `screen`, as FreeRDP's own client sets them; split out so a test can check them without a PC.
     static let fastGraphicsKey = "rdp.fastGraphics"
+    static let soundKey = "rdp.sound"
+
+    /// Lets the PC's sound play, also with the ring/silent switch on silent, alongside other apps' sound.
+    static func startAudio() {
+        guard UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true else { return }
+        let s = AVAudioSession.sharedInstance()
+        try? s.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? s.setActive(true)
+    }
+
+    static func stopAudio() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    }
 
     static func apply(_ t: Target, to settings: UnsafeMutablePointer<rdpSettings>?) -> Bool {
         var ok = true
@@ -270,8 +283,11 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
         // codes, so Windows' layout makes Ğ Ü Ş İ Ö Ç), else US.
         let turkish = (UserDefaults.standard.string(forKey: "rdp.pcKeyboard.layout") ?? "turkish") == "turkish"
         ok = ok && freerdp_settings_set_uint32(settings, FreeRDP_KeyboardLayout, turkish ? 0x41F : 0x409)
-        // Text clipboard only; no drive or file redirection.
-        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_AudioPlayback, false)
+        // The PC's sound plays on this iPhone (rdpsnd, plain PCM, through an AudioUnit); PC Sound off in Settings
+        // leaves it on the PC. No drive or file redirection.
+        let sound = UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true
+        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_AudioPlayback, sound)
+        ok = ok && freerdp_settings_set_bool(settings, FreeRDP_RemoteConsoleAudio, !sound)
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, true)
         // Less for Windows to draw and send: no wallpaper, no window contents while dragging, no menu animations.
         ok = ok && freerdp_settings_set_bool(settings, FreeRDP_DisableWallpaper, true)
@@ -344,6 +360,7 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
             report(.ended(words, kind))
             return
         }
+        Self.startAudio()
         report(.live)
         var handles = [HANDLE?](repeating: nil, count: 64)
         while !lock.withLock({ stopping }), !freerdp_shall_disconnect_context(ctx) {
@@ -358,6 +375,7 @@ final class RemoteDesktopSession: RDPOutput, @unchecked Sendable {
             if repaintNeeded { painted(ctx) }
         }
         let leftOnPurpose = lock.withLock { () -> Bool in live = false; return stopping }
+        Self.stopAudio()
         _ = freerdp_disconnect(inst)
         report(.ended(leftOnPurpose ? nil : "Lost the connection."))
     }
