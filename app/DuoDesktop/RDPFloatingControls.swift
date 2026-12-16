@@ -12,7 +12,7 @@ enum RDPPanelPlacement {
 /// The panel's buttons. Folded, the panel shows only the ones the person chose to keep out (`pinned`); a tap on the
 /// handle opens all of them.
 enum RDPPanelItem: String, CaseIterable, Identifiable {
-    case keyboard, pcKeyboard, pointer, scroll, paste, copyPC, fit, more
+    case keyboard, pcKeyboard, pointer, scroll, paste, copyPC, fit, tv, more
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -23,6 +23,7 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
         case .paste: "iPhone → PC Clipboard"
         case .copyPC: "PC → iPhone Clipboard"
         case .fit: "Fit Screen"
+        case .tv: "Show on TV (AirPlay)"
         case .more: "Quick Settings"
         }
     }
@@ -36,6 +37,7 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
         case .paste: "Sends what you copied on the iPhone to the PC. Then paste on the PC."
         case .copyPC: "Copies what is selected on the PC and brings it to the iPhone. Then paste in any app."
         case .fit: "Resizes the Windows desktop to the area you see now, above the keyboard if one is open."
+        case .tv: "Shows the desktop on an Apple TV or AirPlay TV; this iPhone becomes the trackpad."
         case .more: "Settings, special keys, disconnect."
         }
     }
@@ -48,11 +50,12 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
         case .paste: "arrow.up.doc.on.clipboard"
         case .copyPC: "arrow.down.doc"
         case .fit: "arrow.down.right.and.arrow.up.left"
+        case .tv: "tv"
         case .more: "ellipsis"
         }
     }
     /// One keyboard button: the PC keyboard is its other face (the PC key on the keyboard's top row, or "…").
-    static let defaultPinned = "keyboard,paste,copyPC,fit,more"
+    static let defaultPinned = "keyboard,paste,copyPC,fit,tv,more"
     static func pinned(_ raw: String) -> Set<RDPPanelItem> {
         Set(raw.split(separator: ",").compactMap { RDPPanelItem(rawValue: String($0)) })
     }
@@ -84,6 +87,10 @@ struct RDPFloatingControls<Extra: View>: View {
     var copyFromPC: () -> Void = {}
     /// Resizes the Windows desktop to the area in view now (above a keyboard, if one is up).
     var fitDesktop: () -> Void = {}
+    /// A TV is connected (Screen Mirroring), and the desktop is on it.
+    var tvConnected = false
+    var onTV = false
+    var toggleTV: () -> Void = {}
     /// The person's own key shortcuts (id, title), which can be put on the panel too.
     var shortcuts: [RDPPanelShortcut] = []
     var runShortcut: (String) -> Void = { _ in }
@@ -95,7 +102,7 @@ struct RDPFloatingControls<Extra: View>: View {
     @AppStorage("rdp.panel.height") private var fraction = 0.5
     /// Folded by default: only the pinned buttons and the handle, faint, so the desktop stays in view.
     @AppStorage("rdp.panel.open") private var open = false
-    @AppStorage("rdp.panel.pinned.v4") private var pinnedRaw = RDPPanelItem.defaultPinned
+    @AppStorage("rdp.panel.pinned.v5") private var pinnedRaw = RDPPanelItem.defaultPinned
     /// Ids of the key shortcuts shown on the panel, comma-separated.
     @AppStorage("rdp.panel.shortcuts") private var panelShortcutsRaw = ""
     @State private var editingButtons = false
@@ -197,6 +204,11 @@ struct RDPFloatingControls<Extra: View>: View {
         case .fit:
             control(item.symbol, label: "Fit Screen", id: "rdpFitScreen", caption: "Fit") {
                 release(); fitDesktop()
+            }
+        case .tv:
+            control(onTV ? "tv.fill" : "tv", label: onTV ? "Show on iPhone" : "Show on TV", id: "rdpTVButton",
+                    active: onTV, caption: "TV") {
+                release(); toggleTV()
             }
         case .more:
             Menu {

@@ -5,8 +5,22 @@ import SwiftUI
 /// a Mac keyboard on the left and a trackpad on the right. Built on Glass Act's GlassActViewer library.
 @main
 struct DuoDesktopApp: App {
+    @UIApplicationDelegateAdaptor(DuoAppDelegate.self) private var appDelegate
     var body: some Scene {
         WindowGroup { RootView() }
+    }
+}
+
+/// Hands a TV's screen (AirPlay Screen Mirroring, or a cable) to the Remote Desktop view; every other scene is
+/// SwiftUI's own.
+final class DuoAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: nil, sessionRole: session.role)
+        #if DUO_RDP
+        if session.role == .windowExternalDisplayNonInteractive { config.delegateClass = RDPTVSceneDelegate.self }
+        #endif
+        return config
     }
 }
 

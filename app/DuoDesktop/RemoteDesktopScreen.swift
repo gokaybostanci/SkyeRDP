@@ -99,7 +99,9 @@ struct RemoteDesktopScreen: View {
     @AppStorage("rdp.clipboard.autoSend.v2") private var autoClipboard = false
     /// A short note over the desktop ("Sent to PC clipboard", "Picture copied from PC").
     @State private var clipToast: String?
+    @State private var showingTVHelp = false
     @State private var forcedFit = false
+    @ObservedObject private var tv = RDPTVDisplay.shared
     @AppStorage(KeySequences.storageKey) private var panelSequencesRaw = ""
     /// Set by the Copy from PC button: until then, what arrives from the PC is announced.
     @State private var announcePCCopyUntil = Date.distantPast
@@ -238,6 +240,18 @@ struct RemoteDesktopScreen: View {
             Button("OK", role: .cancel) { clipboardNotice = nil }
         } message: { Text(clipboardNotice ?? "") }
         .onChange(of: current.rdpSize) { _, _ in scheduleResize() }
+        // A TV connected or gone, or the desktop moved to it or back: Windows takes that screen's size, and on the
+        // TV the phone is a trackpad.
+        .onChange(of: tv.active) { _, on in
+            if on { directTouch = false; picture.resetViewport() }
+            scheduleResize()
+            if on { showToast("Desktop on the TV: this iPhone is the trackpad.") }
+        }
+        .alert("Show the desktop on a TV", isPresented: $showingTVHelp) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Open Control Center, tap Screen Mirroring and choose your Apple TV or AirPlay TV. The PC's desktop then fills the TV and this iPhone becomes its trackpad and keyboard. Tap this button again to switch between the TV and the iPhone.")
+        }
         .onChange(of: current.rdpTextSize) { _, _ in applyScale() }
         .sheet(isPresented: $editShortcuts) { KeySequenceEditor() }
         .alert("Desktop controls", isPresented: $help) {
@@ -306,7 +320,10 @@ struct RemoteDesktopScreen: View {
         picture.onBoundsChange = { scheduleResize() }
         picture.onZoomChanged = { displayedZoom = $0 }
         picture.onMouseHover = { [nativeMouse] over in nativeMouse.overDesktop = over }
-        controls.input.onPointer = { [weak pic] x, y in pic?.pointer(x: x, y: y) }
+        controls.input.onPointer = { [weak pic] x, y in
+            pic?.pointer(x: x, y: y)
+            RDPTVDisplay.shared.pointer(x: x, y: y)
+        }
         pic.pointer(x: controls.input.canvas.width / 2, y: controls.input.canvas.height / 2)
         #if targetEnvironment(simulator)
         if SimulatorSwitches.rdpDemo { pic.showDemo() }
@@ -331,7 +348,7 @@ struct RemoteDesktopScreen: View {
         ZStack {
             Color.black
             RDPPicture(view: picture)
-                .opacity(live ? 1 : 0)
+                .opacity(live && !tv.active ? 1 : 0)
                 // Automatic resolution sizes Windows to this smaller area, so nothing lands under a corner.
                 .padding(clear)
                 .accessibilityIdentifier("rdpPicture")
@@ -350,6 +367,18 @@ struct RemoteDesktopScreen: View {
                     .accessibilityValue("Zoom \(Int(displayedZoom * 100)) percent")
             }
             if !live { panel }
+            if live && tv.active {
+                // The phone is the trackpad: the desktop is on the TV.
+                VStack(spacing: 10) {
+                    Image(systemName: "tv").font(.system(size: 44, weight: .light))
+                    Text("Desktop on the TV").font(.title3.weight(.semibold))
+                    Text("Move the pointer here like a trackpad: tap to click, two fingers to scroll.")
+                        .font(.callout).multilineTextAlignment(.center).frame(maxWidth: 280)
+                }
+                .foregroundStyle(.white.opacity(0.55))
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("rdpOnTV")
+            }
             if let clipToast {
                 VStack {
                     Text(clipToast)
@@ -376,9 +405,13 @@ struct RemoteDesktopScreen: View {
         // With a keyboard up the desktop keeps its size (the picture is fitted or zoomed instead), so Windows does
         // not rearrange every time a keyboard comes and goes. Folding and turning the phone still resize it.
         // The Fit Screen button asks for it with a keyboard up too.
-        guard forcedFit || ((SimulatorSwitches.keyboardInset ?? keyboardInset) == 0 && !pcKeyboard) else { return }
+        // On a TV, the TV's size, whatever the phone shows.
+        guard tv.active || forcedFit || ((SimulatorSwitches.keyboardInset ?? keyboardInset) == 0 && !pcKeyboard) else { return }
         let requested: CGSize
-        if current.rdpSize == .automatic {
+        if current.rdpSize == .automatic, tv.active, let pixels = tv.pixels,
+           let size = RDPAutoResolution.pixels(for: pixels, scale: 1) {
+            requested = size
+        } else if current.rdpSize == .automatic {
             guard let size = RDPAutoResolution.pixels(for: picture.bounds.size, scale: picture.screenScale) else { return }
             requested = size
         } else {
@@ -491,6 +524,7 @@ struct RemoteDesktopScreen: View {
                 RDPFloatingControls(size: inner, keyboard: up, pcKeyboard: $pcKeyboard, directTouch: $directTouch, scroll: $scrollMode,
                                     clipboardReady: true,
                                     sendClipboard: sendPhoneClipboard, copyFromPC: copyFromPC, fitDesktop: fitDesktop,
+                                    tvConnected: tv.connected, onTV: tv.active, toggleTV: toggleTV,
                                     shortcuts: KeySequences.load(panelSequencesRaw).map { RDPPanelShortcut(id: $0.id.uuidString, title: $0.title) },
                                     runShortcut: { id in
                                         if let s = KeySequences.load(panelSequencesRaw).first(where: { $0.id.uuidString == id }) {
@@ -616,6 +650,18 @@ struct RemoteDesktopScreen: View {
         picture.resetViewport()
         scheduleResize()
         showToast("Fitting the desktop to this area…")
+    }
+
+    /// The TV button: with a TV connected, the desktop goes to it (or back to the phone); without one, how to
+    /// connect one, as iOS lets only Control Center start Screen Mirroring.
+    private func toggleTV() {
+        guard tv.connected else {
+            showingTVHelp = true
+            return
+        }
+        tv.setEnabled(!tv.enabled)
+        if tv.enabled { directTouch = false }
+        showToast(tv.enabled ? "Desktop on the TV: this iPhone is the trackpad." : "Desktop back on the iPhone.")
     }
 
     private func showToast(_ text: String) {
@@ -863,6 +909,7 @@ struct RemoteDesktopScreen: View {
                 resizeStatus = "\(w) × \(h)"
             }
             picture.show(pb)
+            tv.show(pb)
         }
         s.onResizeStatus = { [weak s] status in
             guard let s, session === s else { return }
@@ -877,6 +924,7 @@ struct RemoteDesktopScreen: View {
             // The PC moved the pointer itself: the trackpad carries on from there, and Follow Pointer follows it.
             controls.parts.trackpad.adopt(x: x, y: y)
             picture.pointer(x: x, y: y)
+            tv.pointer(x: x, y: y)
         }
         s.askTrust = { fp in
             DispatchQueue.main.async { trustFingerprint = fp }
@@ -914,6 +962,7 @@ struct RemoteDesktopScreen: View {
     }
 
     private func goBack() {
+        tv.clear()
         controls.releaseAll()
         resumeOnReturn = false
         held.password = nil
