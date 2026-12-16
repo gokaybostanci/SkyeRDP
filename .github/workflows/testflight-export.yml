@@ -5,10 +5,6 @@ on:
       build_number:
         description: TestFlight build number (higher than the last one, e.g. 1019)
         required: true
-      upload:
-        description: Upload the IPA to TestFlight
-        type: boolean
-        default: true
 permissions:
   contents: read
   actions: read
@@ -95,17 +91,3 @@ jobs:
             app/build/testflight/SkyeRDP.xcarchive/dSYMs
           if-no-files-found: error
           retention-days: 14
-      - name: Upload to TestFlight
-        if: ${{ inputs.upload }}
-        env:
-          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.appstoreconnect/private_keys
-          key=~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
-          echo "$ASC_PRIVATE_KEY_BASE64" | base64 --decode > "$key"
-          ipa=$(ls app/build/testflight/export/*.ipa | head -1)
-          xcrun altool --upload-app --type ios --file "$ipa" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
-          rm -f "$key"
