@@ -377,12 +377,18 @@ struct RemoteDesktopScreen: View {
                 VStack(spacing: 10) {
                     Image(systemName: "tv").font(.system(size: 44, weight: .light))
                     Text("Desktop on the TV").font(.title3.weight(.semibold))
-                    Text("Move the pointer here like a trackpad: tap to click, two fingers to scroll.")
+                    Text("Move the pointer here like a trackpad: tap to click, two fingers to scroll. Keys are along the bottom; the keyboard button opens the full keyboard.")
                         .font(.callout).multilineTextAlignment(.center).frame(maxWidth: 280)
                 }
                 .foregroundStyle(.white.opacity(0.55))
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("rdpOnTV")
+                // A touch bar along the bottom: the keys used most while looking at the TV, and the person's
+                // shortcuts, so no keyboard has to be opened for them.
+                VStack {
+                    Spacer()
+                    tvTouchBar
+                }
             }
             if let clipToast {
                 VStack {
@@ -655,6 +661,58 @@ struct RemoteDesktopScreen: View {
         picture.resetViewport()
         scheduleResize()
         showToast("Fitting the desktop to this area…")
+    }
+
+    /// The touch bar shown on the phone while the desktop is on a TV.
+    private var tvTouchBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                tvKey("Esc", scan: 0x01)
+                tvKey("Tab", scan: 0x0F)
+                tvKey("⌫", scan: 0x0E)
+                tvKey("⏎", scan: 0x1C, wide: true)
+                tvKey("←", scan: 0x4B, extended: true)
+                tvKey("↑", scan: 0x48, extended: true)
+                tvKey("↓", scan: 0x50, extended: true)
+                tvKey("→", scan: 0x4D, extended: true)
+                Button { tvRightClick() } label: {
+                    Label("Right Click", systemImage: "cursorarrow.click.2").labelStyle(.titleAndIcon)
+                        .font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 12).frame(height: 44)
+                        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("tvRightClick")
+                KeySequenceButtons(engine: parts.keyboard.engine)
+            }
+            .padding(.horizontal, 10)
+        }
+        .foregroundStyle(.white)
+        .frame(height: 56)
+        .background(.ultraThinMaterial.opacity(0.9))
+        .accessibilityIdentifier("tvTouchBar")
+    }
+
+    private func tvKey(_ title: String, scan: UInt8, extended: Bool = false, wide: Bool = false) -> some View {
+        Button {
+            KeyFeedback.tap()
+            controls.input.sendScan(scan, extended: extended, up: false)
+            controls.input.sendScan(scan, extended: extended, up: true)
+        } label: {
+            Text(title).font(.system(size: 17, weight: .semibold))
+                .frame(minWidth: wide ? 64 : 46, minHeight: 44)
+                .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+
+    /// A right click where the pointer is.
+    private func tvRightClick() {
+        KeyFeedback.tap()
+        let p = controls.parts.trackpad.pixel
+        controls.input.sendInput(kind: InputKind.buttonDown, x: p.0, y: p.1, a: 0, b: 1)
+        controls.input.sendInput(kind: InputKind.buttonUp, x: p.0, y: p.1, a: 0, b: 1)
     }
 
     /// The TV button: with a TV connected, the desktop goes to it (or back to the phone); without one, how to
