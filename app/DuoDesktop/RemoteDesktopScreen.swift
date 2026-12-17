@@ -252,7 +252,7 @@ struct RemoteDesktopScreen: View {
             Button("OK", role: .cancel) {}
         } message: {
             if tvMirroringOn {
-                Text("Screen Mirroring is on, but the TV was not handed to SKY RDP. Open Control Center, tap Screen Mirroring, tap Stop Mirroring, then choose your TV again with SKY RDP open.")
+                Text("Screen Mirroring is on, but the TV was not handed to SKY RDP. Open Control Center, tap Screen Mirroring, tap Stop Mirroring, then choose your TV again with SKY RDP open.\n\n(\(tv.diagnosis))")
             } else {
                 Text("Open Control Center, tap Screen Mirroring and choose your Apple TV or AirPlay TV. The PC's desktop then fills the TV and this iPhone becomes its trackpad and keyboard. Tap this button again to switch between the TV and the iPhone.")
             }
@@ -718,6 +718,7 @@ struct RemoteDesktopScreen: View {
     /// The TV button: with a TV connected, the desktop goes to it (or back to the phone); without one, how to
     /// connect one, as iOS lets only Control Center start Screen Mirroring.
     private func toggleTV() {
+        if !tv.connected { tv.findTV() }
         guard tv.connected else {
             // Mirroring on, but no TV handed to the app: it needs starting again.
             tvMirroringOn = UIScreen.screens.count > 1

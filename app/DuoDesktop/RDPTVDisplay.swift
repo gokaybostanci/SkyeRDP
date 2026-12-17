@@ -22,8 +22,62 @@ final class RDPTVDisplay: ObservableObject {
 
     private var window: UIWindow?
     private var view: RDPTVView?
+    private weak var scene: UIWindowScene?
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        // The TV's scene may be connected without RDPTVSceneDelegate being called (SwiftUI owns the scene
+        // delegates), so it is also picked up here, and looked for whenever a screen comes or goes.
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { n in
+            let ws = n.object as? UIWindowScene
+            MainActor.assumeIsolated { RDPTVDisplay.shared.adopt(ws) }
+        })
+        observers.append(nc.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { n in
+            let ws = n.object as? UIWindowScene
+            MainActor.assumeIsolated { RDPTVDisplay.shared.adopt(ws) }
+        })
+        observers.append(nc.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { n in
+            let s = n.object as? UIScene
+            MainActor.assumeIsolated {
+                if let s, s === RDPTVDisplay.shared.scene { RDPTVDisplay.shared.detach() }
+            }
+        })
+        observers.append(nc.addObserver(forName: UIScreen.didConnectNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                RDPTVDisplay.shared.findTV()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                RDPTVDisplay.shared.findTV()
+            }
+        })
+        Task { @MainActor in RDPTVDisplay.shared.findTV() }
+    }
+
+    /// Looks among the app's scenes for the TV's, and draws there if one is found.
+    func findTV() {
+        for s in UIApplication.shared.connectedScenes { adopt(s as? UIWindowScene) }
+    }
+
+    func adopt(_ ws: UIWindowScene?) {
+        guard let ws, ws.session.role == .windowExternalDisplayNonInteractive, ws !== scene else { return }
+        attach(ws)
+    }
+
+    /// What iOS has handed the app, for the help when no TV was found.
+    var diagnosis: String {
+        let roles = UIApplication.shared.connectedScenes.map { s -> String in
+            switch s.session.role {
+            case .windowApplication: return "app"
+            case .windowExternalDisplayNonInteractive: return "tv"
+            default: return s.session.role.rawValue
+            }
+        }
+        return "screens \(UIScreen.screens.count), scenes \(roles.joined(separator: "+")), delegate \(RDPTVSceneDelegate.calls)"
+    }
 
     func attach(_ scene: UIWindowScene) {
+        guard scene !== self.scene else { return }
+        self.scene = scene
         let w = UIWindow(windowScene: scene)
         let v = RDPTVView(frame: scene.coordinateSpace.bounds)
         let vc = UIViewController()
@@ -39,6 +93,7 @@ final class RDPTVDisplay: ObservableObject {
     }
 
     func detach() {
+        scene = nil
         window?.isHidden = true
         window = nil
         view = nil
@@ -160,8 +215,11 @@ final class RDPTVView: UIView {
 @objc(RDPTVSceneDelegate)
 final class RDPTVSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
+    /// How many times iOS connected a TV through this delegate (shown in the TV help, for diagnosis).
+    nonisolated(unsafe) static var calls = 0
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        Self.calls += 1
         #if DUO_RDP
         guard let scene = scene as? UIWindowScene else { return }
         MainActor.assumeIsolated { RDPTVDisplay.shared.attach(scene) }
