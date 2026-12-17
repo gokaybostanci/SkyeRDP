@@ -17,9 +17,7 @@ final class DuoAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let config = UISceneConfiguration(name: nil, sessionRole: session.role)
-        #if DUO_RDP
         if session.role == .windowExternalDisplayNonInteractive { config.delegateClass = RDPTVSceneDelegate.self }
-        #endif
         return config
     }
 }

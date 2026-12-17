@@ -100,6 +100,7 @@ struct RemoteDesktopScreen: View {
     /// A short note over the desktop ("Sent to PC clipboard", "Picture copied from PC").
     @State private var clipToast: String?
     @State private var showingTVHelp = false
+    @State private var tvMirroringOn = false
     @State private var forcedFit = false
     @ObservedObject private var tv = RDPTVDisplay.shared
     @AppStorage(KeySequences.storageKey) private var panelSequencesRaw = ""
@@ -247,10 +248,14 @@ struct RemoteDesktopScreen: View {
             scheduleResize()
             if on { showToast("Desktop on the TV: this iPhone is the trackpad.") }
         }
-        .alert("Show the desktop on a TV", isPresented: $showingTVHelp) {
+        .alert(tvMirroringOn ? "Start Screen Mirroring again" : "Show the desktop on a TV", isPresented: $showingTVHelp) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Open Control Center, tap Screen Mirroring and choose your Apple TV or AirPlay TV. The PC's desktop then fills the TV and this iPhone becomes its trackpad and keyboard. Tap this button again to switch between the TV and the iPhone.")
+            if tvMirroringOn {
+                Text("Screen Mirroring is on, but the TV was not handed to SKY RDP. Open Control Center, tap Screen Mirroring, tap Stop Mirroring, then choose your TV again with SKY RDP open.")
+            } else {
+                Text("Open Control Center, tap Screen Mirroring and choose your Apple TV or AirPlay TV. The PC's desktop then fills the TV and this iPhone becomes its trackpad and keyboard. Tap this button again to switch between the TV and the iPhone.")
+            }
         }
         .onChange(of: current.rdpTextSize) { _, _ in applyScale() }
         .sheet(isPresented: $editShortcuts) { KeySequenceEditor() }
@@ -656,6 +661,8 @@ struct RemoteDesktopScreen: View {
     /// connect one, as iOS lets only Control Center start Screen Mirroring.
     private func toggleTV() {
         guard tv.connected else {
+            // Mirroring on, but no TV handed to the app: it needs starting again.
+            tvMirroringOn = UIScreen.screens.count > 1
             showingTVHelp = true
             return
         }

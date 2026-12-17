@@ -8,6 +8,26 @@
 		<string>remote-notification</string>
 	</array>
 	<!-- Add Mac browses for Glass Act Hosts on the home network (TN3179: browsed Bonjour types must be listed). -->
+	<!-- A TV (AirPlay Screen Mirroring, or a cable): iOS hands its screen to the app only when a configuration for
+	     this role is listed here; without one it mirrors the phone. The Remote Desktop view draws the PC's desktop
+	     there (RDPTVSceneDelegate); other builds leave it mirrored. -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>TV</string>
+					<key>UISceneDelegateClassName</key>
+					<string>RDPTVSceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_glassact._udp</string>

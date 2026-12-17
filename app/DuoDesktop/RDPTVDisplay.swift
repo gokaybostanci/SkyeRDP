@@ -1,10 +1,10 @@
 // The PC's desktop on a TV: with AirPlay Screen Mirroring (or a cable) iOS gives the app the TV as a second,
 // non-interactive screen. The desktop is drawn there at the TV's own size and the phone becomes its trackpad and
 // keyboard. Linked only with DUO_RDP.
+import UIKit
 #if DUO_RDP
 import AVFoundation
 import Combine
-import UIKit
 
 /// The TV's screen while one is connected.
 @MainActor
@@ -153,15 +153,24 @@ final class RDPTVView: UIView {
     }
 }
 
-/// The TV's scene: iOS hands it over when Screen Mirroring starts and takes it back when it stops.
+#endif
+
+/// The TV's scene: iOS hands it over when Screen Mirroring starts and takes it back when it stops. Named in
+/// Info.plist, so it exists in every build; only Remote Desktop builds draw on the TV.
+@objc(RDPTVSceneDelegate)
 final class RDPTVSceneDelegate: NSObject, UIWindowSceneDelegate {
+    var window: UIWindow?
+
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        #if DUO_RDP
         guard let scene = scene as? UIWindowScene else { return }
         MainActor.assumeIsolated { RDPTVDisplay.shared.attach(scene) }
+        #endif
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        #if DUO_RDP
         MainActor.assumeIsolated { RDPTVDisplay.shared.detach() }
+        #endif
     }
 }
-#endif
