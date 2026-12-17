@@ -14,9 +14,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   upload:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       GH_TOKEN: ${{ github.token }}
       EXPORT_RUN_ID: ${{ inputs.export_run_id }}
       ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
