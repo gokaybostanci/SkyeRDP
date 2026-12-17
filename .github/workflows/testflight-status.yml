@@ -24,16 +24,22 @@ jobs:
           token = jwt.encode({'iss': os.environ['ASC_ISSUER_ID'], 'iat': now, 'exp': now + 600, 'aud': 'appstoreconnect-v1'},
                              key, algorithm='ES256', headers={'kid': os.environ['ASC_KEY_ID'], 'typ': 'JWT'})
           h = {'Authorization': f'Bearer {token}'}
-          r = requests.get('https://api.appstoreconnect.apple.com/v1/builds', headers=h,
-                           params={'sort': '-uploadedDate', 'limit': 6, 'include': 'buildBetaDetail',
-                                   'fields[builds]': 'version,processingState,uploadedDate,expired,buildAudienceType',
-                                   'fields[buildBetaDetails]': 'internalBuildState,externalBuildState'})
-          r.raise_for_status()
-          j = r.json()
-          beta = {i['id']: i['attributes'] for i in j.get('included', [])}
-          for b in j['data']:
-              a = b['attributes']
-              d = b.get('relationships', {}).get('buildBetaDetail', {}).get('data') or {}
-              bd = beta.get(d.get('id'), {})
-              print(f"BUILD {a['version']} | {a['processingState']} | uploaded {a['uploadedDate']} | expired {a['expired']} | internal {bd.get('internalBuildState')} | external {bd.get('externalBuildState')}")
+          api = 'https://api.appstoreconnect.apple.com/v1'
+          def get(path, **params):
+              r = requests.get(api + path, headers=h, params=params)
+              if r.status_code >= 400: print('HTTP', r.status_code, path, r.text[:300]); return {'data': []}
+              return r.json()
+          for app in get('/apps', limit=20)['data']:
+              aa = app['attributes']
+              print(f"APP {app['id']} {aa['bundleId']} {aa['name']}")
+              for g in get(f"/apps/{app['id']}/betaGroups", limit=20)['data']:
+                  ga = g['attributes']
+                  n = len(get(f"/betaGroups/{g['id']}/betaTesters", limit=50)['data'])
+                  print(f"  GROUP {ga['name']} internal={ga.get('isInternalGroup')} allBuilds={ga.get('hasAccessToAllBuilds')} testers={n}")
+              for b in get('/builds', **{'filter[app]': app['id'], 'sort': '-uploadedDate', 'limit': 4})['data']:
+                  ba = b['attributes']
+                  d = get(f"/builds/{b['id']}/buildBetaDetail").get('data') or {}
+                  da = d.get('attributes', {}) if isinstance(d, dict) else {}
+                  groups = [x['attributes']['name'] for x in get(f"/builds/{b['id']}/betaGroups")['data']]
+                  print(f"  BUILD {ba['version']} {ba['processingState']} uploaded={ba['uploadedDate']} encryption={ba.get('usesNonExemptEncryption')} internal={da.get('internalBuildState')} external={da.get('externalBuildState')} groups={groups}")
           PY
