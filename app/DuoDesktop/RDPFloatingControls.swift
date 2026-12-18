@@ -55,7 +55,7 @@ enum RDPPanelItem: String, CaseIterable, Identifiable {
         }
     }
     /// One keyboard button: the PC keyboard is its other face (the PC key on the keyboard's top row, or "…").
-    static let defaultPinned = "keyboard,paste,copyPC,fit,tv,more"
+    static let defaultPinned = "keyboard,paste,copyPC,fit,more"
     static func pinned(_ raw: String) -> Set<RDPPanelItem> {
         Set(raw.split(separator: ",").compactMap { RDPPanelItem(rawValue: String($0)) })
     }
@@ -102,7 +102,7 @@ struct RDPFloatingControls<Extra: View>: View {
     @AppStorage("rdp.panel.height") private var fraction = 0.5
     /// Folded by default: only the pinned buttons and the handle, faint, so the desktop stays in view.
     @AppStorage("rdp.panel.open") private var open = false
-    @AppStorage("rdp.panel.pinned.v5") private var pinnedRaw = RDPPanelItem.defaultPinned
+    @AppStorage("rdp.panel.pinned.v6") private var pinnedRaw = RDPPanelItem.defaultPinned
     /// Ids of the key shortcuts shown on the panel, comma-separated.
     @AppStorage("rdp.panel.shortcuts") private var panelShortcutsRaw = ""
     @State private var editingButtons = false
