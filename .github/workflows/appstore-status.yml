@@ -1,0 +1,75 @@
+name: App Store listing status
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+      APP_ID: "6844423406"
+    steps:
+      - name: Read SKY RDP's App Store listing (read only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip install -q pyjwt cryptography requests
+          python3 - <<'PY'
+          import base64, os, time, jwt, requests, json
+          key = base64.b64decode(os.environ['ASC_PRIVATE_KEY_BASE64']).decode()
+          now = int(time.time())
+          token = jwt.encode({'iss': os.environ['ASC_ISSUER_ID'], 'iat': now, 'exp': now + 900, 'aud': 'appstoreconnect-v1'},
+                             key, algorithm='ES256', headers={'kid': os.environ['ASC_KEY_ID'], 'typ': 'JWT'})
+          h = {'Authorization': f'Bearer {token}'}
+          api = 'https://api.appstoreconnect.apple.com/v1'
+          def get(path, **params):
+              r = requests.get(api + path if path.startswith('/') else path, headers=h, params=params)
+              if r.status_code >= 400:
+                  print('  HTTP', r.status_code, path, r.text[:200]); return {'data': None}
+              return r.json()
+          app = os.environ['APP_ID']
+          a = get(f'/apps/{app}')['data']['attributes']
+          print('APP', a['name'], a['bundleId'], 'primaryLocale', a.get('primaryLocale'), 'contentRights', a.get('contentRightsDeclaration'))
+          for i in get(f'/apps/{app}/appInfos')['data'] or []:
+              ia = i['attributes']
+              print('APPINFO state', ia.get('appStoreState') or ia.get('state'), 'age', ia.get('appStoreAgeRating'))
+              for l in get(f"/appInfos/{i['id']}/appInfoLocalizations")['data'] or []:
+                  la = l['attributes']
+                  print('  INFO', la['locale'], '|', la.get('name'), '|', la.get('subtitle'), '| privacy', la.get('privacyPolicyUrl'))
+              pc = get(f"/appInfos/{i['id']}/primaryCategory")['data']
+              print('  CATEGORY', pc and pc['id'])
+          for v in get(f'/apps/{app}/appStoreVersions', limit=5)['data'] or []:
+              va = v['attributes']
+              print('VERSION', va['versionString'], va.get('appStoreState') or va.get('appVersionState'), 'release', va.get('releaseType'), 'copyright', va.get('copyright'), 'id', v['id'])
+              b = get(f"/appStoreVersions/{v['id']}/build")['data']
+              print('  BUILD', b and b['attributes']['version'])
+              rd = get(f"/appStoreVersions/{v['id']}/appStoreReviewDetail")['data']
+              if rd:
+                  ra = rd['attributes']
+                  print('  REVIEW contact', bool(ra.get('contactEmail')), bool(ra.get('contactPhone')), 'demoRequired', ra.get('demoAccountRequired'),
+                        'demoName', bool(ra.get('demoAccountName')), 'notes', (ra.get('notes') or '')[:400].replace('\n', ' '))
+              else:
+                  print('  REVIEW none')
+              for l in get(f"/appStoreVersions/{v['id']}/appStoreVersionLocalizations")['data'] or []:
+                  la = l['attributes']
+                  print('  LOC', la['locale'], 'desc', len(la.get('description') or ''), 'kw', len(la.get('keywords') or ''),
+                        'promo', len(la.get('promotionalText') or ''), 'support', la.get('supportUrl'), 'whatsNew', len(la.get('whatsNew') or ''))
+                  for s in get(f"/appStoreVersionLocalizations/{l['id']}/appScreenshotSets")['data'] or []:
+                      n = len(get(f"/appScreenshotSets/{s['id']}/appScreenshots")['data'] or [])
+                      print('    SHOTS', s['attributes']['screenshotDisplayType'], n)
+              sub = get(f"/appStoreVersions/{v['id']}/appStoreVersionSubmission")
+              print('  SUBMISSION', bool(sub.get('data')))
+          ar = get(f'/apps/{app}/appInfos')['data']
+          if ar:
+              d = get(f"/appInfos/{ar[0]['id']}/ageRatingDeclaration")['data']
+              print('AGE declared', bool(d))
+          rs = get(f'/apps/{app}/reviewSubmissions', limit=5)
+          for s in rs.get('data') or []:
+              print('REVIEWSUBMISSION', s['attributes'].get('state'), s['attributes'].get('submittedDate'))
+          pp = get(f'/apps/{app}/appPricePoints', limit=1)
+          print('PRICE', 'has points' if pp.get('data') else 'unknown')
+          PY
