@@ -1,0 +1,40 @@
+SKY RDP, iPhone'unuzdan kendi Windows bilgisayarınıza Uzak Masaüstü Protokolü (RDP) ile bağlanmanızı sağlayan ücretsiz, açık kaynaklı bir uzak masaüstü uygulamasıdır. iPhone Duo için yazılmış Duo Desktop projesine dayanır: açık iPhone Duo'nun büyük ekranında da, her iPhone'da da Windows masaüstünü tam ekran gösterir.
+
+iPHONE DUO VE TÜM iPHONE'LAR
+• Tam ekran uzak masaüstü; açık iPhone Duo'nun büyük ekranında geniş çalışma alanı
+• Dik ve yan tutuşta ekranın tamamı kullanılır
+• İstediğiniz kenara taşınabilen kontrol paneli; paneldeki düğmeleri kendiniz seçin
+• Ekrana Sığdır: Windows masaüstü tek dokunuşla görünen alana, klavye açıksa klavyenin üstüne sığar
+• Doğrudan dokunma: dokunarak tıklama, uzun basarak sağ tıklama, basılı tutup sürükleme, tek parmakla kaydırma
+• Ya da tüm ekranı trackpad olarak kullanma
+• İki parmakla 4 kata kadar yakınlaştırma
+• Bluetooth farede sağ tık ve tekerlek
+
+KLAVYE
+• iOS klavyesiyle Türkçe ve Unicode metin girişi
+• Tam PC klavyesi: Esc, Tab, Ctrl, Alt, AltGr, F1–F12, Home, End, PgUp, PgDn, Del, PrtSc ve ok tuşları
+• Kendi kısayollarınız (örneğin Ctrl+C, Alt+Tab) klavyenin üstünde ve panelde tek dokunuşla
+• Türkçe Q klavye düzeni
+
+PANO VE SES
+• iPhone ile bilgisayar arasında metin ve görsel kopyalama: "→ PC" düğmesi iPhone'da kopyaladığınızı bilgisayara, "→ iPhone" düğmesi bilgisayarda seçili olanı iPhone'a aktarır
+• Bilgisayarın sesi iPhone'dan çalar; istediğiniz an kapatabilirsiniz
+
+BAĞLANTI
+• Otomatik çözünürlük: Windows masaüstü, ekranınıza ve dönüşe göre yeniden bağlanmadan boyutlanır (sunucu destekliyorsa)
+• Hızlı grafik: RDP grafik hattı ile daha akıcı görüntü
+• Son oturum önizlemeli bağlantı kartları ve düzenlenebilir bağlantı ayarları
+• NLA ve TLS, sertifika doğrulama; parolalar iOS Anahtar Zinciri'nde
+• Face ID ile uygulama kilidi
+
+GİZLİLİK
+SKY RDP doğrudan sizin belirttiğiniz bilgisayara bağlanır. Ekranınız, klavye girişiniz, panonuz ve sesiniz Skysoft sunucularından geçmez ve kaydedilmez. Reklam, izleme veya analiz yoktur.
+
+GEREKENLER
+• Uzak Masaüstü açık bir Windows bilgisayar (Pro, Enterprise veya Education) ya da Windows Server ve oturum bilgileri
+• Bilgisayara ağ üzerinden erişim: aynı yerel ağ, VPN veya yöneticinizin sağladığı bağlantı
+Kurumsal ilkeler pano paylaşımını, sesi veya çözünürlük değişikliğini sınırlayabilir. SKY RDP bilgisayar veya bulut masaüstü aboneliği sağlamaz.
+
+SKY RDP, açık kaynak Duo Desktop projesine (MIT lisansı) dayanan bağımsız bir Skysoft uygulamasıdır; Duo Desktop'un resmî sürümü değildir. Lisans bildirimleri uygulamanın Hakkında ekranındadır.
+
+Destek: skysoft.com.tr

@@ -1,0 +1,76 @@
+name: App Store listing update
+on:
+  workflow_dispatch:
+    inputs:
+      build_version:
+        description: TestFlight build number to attach to version 1.0 (e.g. 1022)
+        required: true
+      submit:
+        description: Also submit the version for App Review (only after the owner's explicit approval)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+      APP_ID: "6844423406"
+      BUILD_VERSION: ${{ inputs.build_version }}
+      SUBMIT: ${{ inputs.submit }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Update the listing, attach the build, and submit if asked
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip install -q pyjwt cryptography requests
+          python3 - <<'PY'
+          import base64, os, sys, time, jwt, requests
+          key = base64.b64decode(os.environ['ASC_PRIVATE_KEY_BASE64']).decode()
+          now = int(time.time())
+          token = jwt.encode({'iss': os.environ['ASC_ISSUER_ID'], 'iat': now, 'exp': now + 1100, 'aud': 'appstoreconnect-v1'},
+                             key, algorithm='ES256', headers={'kid': os.environ['ASC_KEY_ID'], 'typ': 'JWT'})
+          h = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+          api = 'https://api.appstoreconnect.apple.com/v1'
+          def call(method, path, body=None, **params):
+              r = requests.request(method, api + path, headers=h, json=body, params=params)
+              if r.status_code >= 400:
+                  print('FAILED', method, path, r.status_code, r.text[:1500]); sys.exit(1)
+              return r.json() if r.text else {}
+          app = os.environ['APP_ID']
+          versions = call('GET', f'/apps/{app}/appStoreVersions', **{'filter[platform]': 'IOS', 'limit': 5})['data']
+          v = next(x for x in versions if x['attributes']['versionString'] == '1.0')
+          print('VERSION', v['id'], v['attributes'].get('appStoreState'))
+          # Text: the Turkish description from appstore/aciklama-tr.txt.
+          desc = open('appstore/aciklama-tr.txt', encoding='utf-8').read().strip()
+          for l in call('GET', f"/appStoreVersions/{v['id']}/appStoreVersionLocalizations")['data']:
+              if l['attributes']['locale'] == 'tr':
+                  call('PATCH', f"/appStoreVersionLocalizations/{l['id']}",
+                       {'data': {'type': 'appStoreVersionLocalizations', 'id': l['id'], 'attributes': {'description': desc}}})
+                  print('DESCRIPTION updated', len(desc))
+          # No third-party content (the app shows only the person's own PC).
+          call('PATCH', f'/apps/{app}', {'data': {'type': 'apps', 'id': app,
+               'attributes': {'contentRightsDeclaration': 'DOES_NOT_USE_THIRD_PARTY_CONTENT'}}})
+          print('CONTENT RIGHTS set')
+          # The build.
+          builds = call('GET', '/builds', **{'filter[app]': app, 'filter[version]': os.environ['BUILD_VERSION'], 'limit': 1})['data']
+          if not builds: print('FAILED build not found', os.environ['BUILD_VERSION']); sys.exit(1)
+          b = builds[0]
+          print('BUILD', b['attributes']['version'], b['attributes']['processingState'])
+          call('PATCH', f"/appStoreVersions/{v['id']}/relationships/build", {'data': {'type': 'builds', 'id': b['id']}})
+          print('BUILD attached')
+          if os.environ['SUBMIT'] != 'true':
+              print('NOT SUBMITTED (submit was not chosen)'); sys.exit(0)
+          s = call('POST', '/reviewSubmissions', {'data': {'type': 'reviewSubmissions', 'attributes': {'platform': 'IOS'},
+                   'relationships': {'app': {'data': {'type': 'apps', 'id': app}}}}})['data']
+          call('POST', '/reviewSubmissionItems', {'data': {'type': 'reviewSubmissionItems', 'relationships': {
+               'reviewSubmission': {'data': {'type': 'reviewSubmissions', 'id': s['id']}},
+               'appStoreVersion': {'data': {'type': 'appStoreVersions', 'id': v['id']}}}}})
+          r = call('PATCH', f"/reviewSubmissions/{s['id']}", {'data': {'type': 'reviewSubmissions', 'id': s['id'], 'attributes': {'submitted': True}}})
+          print('SUBMITTED', r['data']['attributes'].get('state'))
+          PY
